@@ -125,9 +125,10 @@ export function openStore(file: string) {
       run('UPDATE messages SET text = text || ? WHERE id = ?', delta, id);
     },
 
-    finishMessage(id: string, finalText?: string): void {
+    finishMessage(id: string, finalText?: string, kind?: MessageKind): void {
       if (finalText === undefined) run('UPDATE messages SET done = 1 WHERE id = ?', id);
       else run('UPDATE messages SET done = 1, text = ? WHERE id = ?', finalText, id);
+      if (kind) run('UPDATE messages SET kind = ? WHERE id = ?', kind, id);
     },
 
     listMessages(roomId: string, opts: { afterSeq?: number; limit?: number } = {}): Message[] {

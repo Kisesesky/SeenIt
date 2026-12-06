@@ -56,3 +56,15 @@ test('ensureEnvFile creates .env from template once and reports it', async () =>
   expect(ensureEnvFile(dir)).toBe(false);
   expect(fs.readFileSync(path.join(dir, '.env'), 'utf8')).toBe('ANTHROPIC_API_KEY=mine');
 });
+
+test('instance lock: live instance is reported, dead one is ignored', async () => {
+  const { writeInstanceLock, readInstanceLock, isProcessAlive } = await import('../src/server/config.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aic-lock-'));
+  expect(readInstanceLock(dir)).toBeNull();
+  writeInstanceLock(dir, 4321);
+  expect(readInstanceLock(dir)).toEqual({ pid: process.pid, port: 4321 });
+  expect(isProcessAlive(process.pid)).toBe(true);
+  expect(isProcessAlive(999999)).toBe(false);
+  fs.writeFileSync(path.join(dir, 'instance.json'), 'garbage');
+  expect(readInstanceLock(dir)).toBeNull();
+});

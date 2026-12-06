@@ -174,3 +174,32 @@ test('unknown route → 404, oversize body → 413', async () => {
   expect((await b.api('GET', '/api/nope')).status).toBe(404);
   expect((await b.api('POST', '/api/messages', { text: 'x'.repeat(70_000), mode: 'broadcast' })).status).toBe(413);
 });
+
+function rawRequest(base: string, opts: { method: string; path: string; headers: Record<string, string>; body?: string }) {
+  const u = new URL(base);
+  return new Promise<number>((resolve, reject) => {
+    const req = http.request({ host: u.hostname, port: u.port, method: opts.method, path: opts.path, headers: opts.headers }, (res) => { res.resume(); resolve(res.statusCode!); });
+    req.on('error', reject); req.end(opts.body);
+  });
+}
+
+test('foreign Host header is rejected (DNS rebinding)', async () => {
+  const b = await boot(quick);
+  expect(await rawRequest(b.base, { method: 'GET', path: '/api/state', headers: { host: 'evil.example' } })).toBe(403);
+  expect(await rawRequest(b.base, { method: 'GET', path: '/api/state', headers: { host: new URL(b.base).host } })).toBe(200);
+  expect(await rawRequest(b.base, { method: 'GET', path: '/api/state', headers: { host: `localhost:${new URL(b.base).port}` } })).toBe(200);
+});
+
+test('state-changing request without JSON content-type is rejected (CSRF)', async () => {
+  const b = await boot(quick);
+  const status = await rawRequest(b.base, { method: 'POST', path: '/api/messages', headers: { host: new URL(b.base).host, 'content-type': 'text/plain' }, body: JSON.stringify({ text: 'x', mode: 'broadcast' }) });
+  expect(status).toBe(415);
+  expect(b.store.getActiveRun('main')).toBeNull();
+  const cross = await rawRequest(b.base, { method: 'POST', path: '/api/messages', headers: { host: new URL(b.base).host, 'content-type': 'application/json', origin: 'https://evil.example' }, body: JSON.stringify({ text: 'x', mode: 'broadcast' }) });
+  expect(cross).toBe(403);
+});
+
+test('GET /api/health identifies the app', async () => {
+  const b = await boot();
+  expect((await b.api('GET', '/api/health')).json).toEqual({ app: 'ai-company' });
+});

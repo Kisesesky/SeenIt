@@ -4,7 +4,7 @@ import type { Message, Participant } from '../types.js';
 export const CONTEXT_LIMIT = 30;
 
 export function buildRoomTurns(messages: Message[], selfId: string, names: Map<string, string>): ChatTurn[] {
-  const usable = messages.filter((m) => (m.kind === 'chat' || m.kind === 'final') && m.done).slice(-CONTEXT_LIMIT);
+  const usable = messages.filter((m) => (m.kind === 'chat' || m.kind === 'final') && m.done && m.text.trim() !== '').slice(-CONTEXT_LIMIT);
   const turns: ChatTurn[] = [];
   for (const m of usable) {
     const mine = m.authorId === selfId;

@@ -114,6 +114,23 @@ test('message text with <script> renders as text', async () => {
   await page.close();
 });
 
+test('run that ends before live updates connect does not leave the composer locked', async () => {
+  const post = (path: string, body?: unknown) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const { run } = await (await post('/api/messages', { text: '천천히 해줘', mode: 'broadcast' })).json();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.setDefaultTimeout(8000);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  await page.route('**/api/events', async (route: any) => { await gate; await route.continue(); });
+  await page.goto(base);
+  await page.waitForSelector('[data-testid=send]:text("중단")');
+  await post(`/api/runs/${run.id}/cancel`);
+  for (let i = 0; i < 100 && store.getActiveRun('main'); i++) await new Promise((r) => setTimeout(r, 20));
+  release();
+  await page.waitForSelector('[data-testid=send]:text("보내기")', { timeout: 6000 });
+  await page.close();
+});
+
 test('screenshot', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
   await page.goto(base);

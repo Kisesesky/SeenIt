@@ -11,7 +11,7 @@ async function main() {
     console.error('이 프로그램은 Node.js 22 이상이 필요합니다. https://nodejs.org 에서 Node.js 22(LTS) 최신 버전으로 업데이트하세요.');
     process.exit(1);
   }
-  const { loadConfig, findFreePort, isSea, ensureEnvFile } = await import('./config.js');
+  const { loadConfig, findFreePort, isSea, ensureEnvFile, findRunningInstance, writeInstanceLock, removeInstanceLock } = await import('./config.js');
   const { openStore } = await import('./db.js');
   const { EventHub } = await import('./events.js');
   const { RunManager } = await import('./orchestrator/runManager.js');
@@ -22,6 +22,13 @@ async function main() {
   if (ensureEnvFile(config.baseDir)) {
     console.log(`API 키를 넣을 파일을 만들었습니다: ${path.join(config.baseDir, '.env')}`);
     console.log('이 파일을 메모장(또는 텍스트 편집기)으로 열어 키를 넣고, 프로그램을 다시 실행하세요.');
+  }
+  const running = await findRunningInstance(config.dataDir);
+  if (running) {
+    console.log(`AI 회사가 이미 실행 중입니다: ${running}`);
+    console.log('브라우저에서 그 창을 엽니다. 이 창은 닫아도 됩니다.');
+    if (process.env.NO_BROWSER !== '1') openBrowser(running);
+    return;
   }
   const store = openStore(path.join(config.dataDir, 'company.db'));
   store.markInterruptedRuns();
@@ -34,7 +41,12 @@ async function main() {
   const publicDir = isSea() ? null : path.join(config.baseDir, 'public');
 
   const server = http.createServer(createApp({ store, hub, runs, adapters, publicDir, baseUrl: () => baseUrl }));
+  server.on('error', (err) => {
+    console.error(`서버를 열지 못했습니다: ${(err as Error).message}`);
+    process.exit(1);
+  });
   server.listen(port, '127.0.0.1', () => {
+    writeInstanceLock(config.dataDir, port);
     const connected = Object.keys(adapters);
     console.log(`AI 회사가 열렸습니다: ${baseUrl}`);
     console.log(connected.length ? `연결된 AI 회사: ${connected.join(', ')}` : '⚠️ 연결된 AI가 없습니다. .env 파일에 API 키를 넣고 다시 실행하세요.');
@@ -42,7 +54,7 @@ async function main() {
     if (process.env.NO_BROWSER !== '1') openBrowser(baseUrl);
   });
 
-  const shutdown = () => { server.closeAllConnections(); server.close(); store.close(); process.exit(0); };
+  const shutdown = () => { removeInstanceLock(config.dataDir); server.closeAllConnections(); server.close(); store.close(); process.exit(0); };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 }

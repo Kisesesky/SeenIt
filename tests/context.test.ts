@@ -52,3 +52,8 @@ test('staffSystemPrompt names self, role and colleagues', () => {
   expect(p).toContain('GPT: 기획');
   expect(p).toContain('한국어');
 });
+
+test('empty messages are skipped', () => {
+  const turns = buildRoomTurns([msg({ authorId: 'u', text: '질문' }), msg({ authorId: 'me', text: '' }), msg({ authorId: 'g', text: '답' })], 'me', names);
+  expect(turns).toEqual([{ role: 'user', content: '[나] 질문\n\n[GPT] 답' }]);
+});

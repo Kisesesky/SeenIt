@@ -8,9 +8,17 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
-if [ ! -d node_modules ]; then
-  echo "처음 실행이라 필요한 파일을 설치합니다 (1~2분)..."
+# npm 이 설치를 끝까지 마치면 node_modules/.package-lock.json 이 생긴다. 없으면 (중간에 끊긴 경우 포함) 다시 설치한다.
+if [ ! -f node_modules/.package-lock.json ]; then
+  echo "필요한 파일을 설치합니다 (1~2분)..."
   npm install --no-audit --no-fund || { read -r -p "설치에 실패했습니다. Enter 키를 누르면 닫힙니다."; exit 1; }
+fi
+
+# .env 는 Finder 에서 보이지 않는 파일이라, 처음 한 번 텍스트 편집기로 직접 열어 준다.
+if [ ! -f .env ]; then
+  cp .env.example .env
+  echo "API 키를 넣을 파일(.env)을 텍스트 편집기로 열었습니다. 키를 붙여넣고 저장한 뒤, 이 창을 닫고 다시 실행하세요."
+  open -e .env
 fi
 
 npm start

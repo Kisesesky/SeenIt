@@ -34,8 +34,8 @@ export async function streamInto(
   const roomId = participant.roomId;
   const created = store.addMessage({ roomId, authorId: participant.id, runId: ctx.run.id, kind: req.kind ?? 'chat', text: '', done: false });
   hub.publish(roomId, { type: 'message.created', message: created });
-  const finish = (text: string) => {
-    store.finishMessage(created.id, text);
+  const finish = (text: string, kind?: MessageKind) => {
+    store.finishMessage(created.id, text, kind);
     hub.publish(roomId, { type: 'message.done', message: store.getMessage(created.id)! });
   };
 
@@ -64,7 +64,7 @@ export async function streamInto(
       return { ok: false, text: partial, error: '중단됨' };
     }
     const reason = err instanceof AdapterError ? err.message : `오류: ${(err as Error).message}`;
-    finish(`⚠️ ${reason}`);
+    finish(`⚠️ ${reason}`, 'error'); // 오류는 다음 질문의 맥락에 넣지 않는다
     ctx.setWork(participant.id, 'failed', reason);
     return { ok: false, text: partial, error: reason };
   }

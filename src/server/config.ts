@@ -87,3 +87,49 @@ export function ensureEnvFile(baseDir: string): boolean {
   fs.writeFileSync(file, ENV_TEMPLATE);
   return true;
 }
+
+// ---- 한 번에 하나만 실행 (같은 data 폴더를 두 프로그램이 함께 쓰면 기록이 망가진다) ----
+export type InstanceInfo = { pid: number; port: number };
+const lockFile = (dataDir: string) => path.join(dataDir, 'instance.json');
+
+export function readInstanceLock(dataDir: string): InstanceInfo | null {
+  try {
+    const data = JSON.parse(fs.readFileSync(lockFile(dataDir), 'utf8'));
+    return Number.isInteger(data.pid) && Number.isInteger(data.port) ? { pid: data.pid, port: data.port } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeInstanceLock(dataDir: string, port: number): void {
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(lockFile(dataDir), JSON.stringify({ pid: process.pid, port }));
+}
+
+export function removeInstanceLock(dataDir: string): void {
+  const current = readInstanceLock(dataDir);
+  if (current?.pid === process.pid) fs.rmSync(lockFile(dataDir), { force: true });
+}
+
+export function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** 이미 실행 중인 AI 회사가 있으면 그 주소를 돌려준다. */
+export async function findRunningInstance(dataDir: string): Promise<string | null> {
+  const lock = readInstanceLock(dataDir);
+  if (!lock || lock.pid === process.pid || !isProcessAlive(lock.pid)) return null;
+  const url = `http://127.0.0.1:${lock.port}`;
+  try {
+    const res = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(2000) });
+    const body = (await res.json()) as { app?: string };
+    return body.app === 'ai-company' ? url : null;
+  } catch {
+    return null;
+  }
+}

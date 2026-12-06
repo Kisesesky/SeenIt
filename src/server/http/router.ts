@@ -43,11 +43,13 @@ export class Router {
     return this;
   }
 
-  listener(fallback: (raw: http.IncomingMessage, res: http.ServerResponse) => boolean): http.RequestListener {
+  listener(fallback: (raw: http.IncomingMessage, res: http.ServerResponse) => boolean, guard?: (raw: http.IncomingMessage) => void): http.RequestListener {
     return async (raw, res) => {
-      const url = new URL(raw.url ?? '/', 'http://localhost');
       const method = raw.method ?? 'GET';
       try {
+        guard?.(raw);
+        let url: URL;
+        try { url = new URL(raw.url ?? '/', 'http://localhost'); decodeURIComponent(url.pathname); } catch { throw new HttpError(400, '주소가 올바르지 않습니다'); }
         for (const r of this.routes) {
           const m = r.method === method ? r.pattern.exec(url.pathname) : null;
           if (!m) continue;

@@ -15,6 +15,26 @@ export const ROOM = 'main';
 
 export type AppDeps = { store: Store; hub: EventHub; runs: RunManager; adapters: Adapters; publicDir: string | null; baseUrl: () => string };
 
+/**
+ * 다른 웹사이트가 이 로컬 서버를 조작하지 못하게 막는다.
+ * - Host 가 127.0.0.1:포트 / localhost:포트 가 아니면 거절 (DNS rebinding 방지)
+ * - 상태를 바꾸는 요청은 JSON 만 받고 (사전 확인 없는 교차 사이트 요청 차단), 다른 Origin 이면 거절
+ */
+export function localOnlyGuard(baseUrl: () => string) {
+  return (raw: http.IncomingMessage): void => {
+    const port = new URL(baseUrl()).port;
+    const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+    if (!allowedHosts.has(String(raw.headers.host ?? '').toLowerCase())) throw new HttpError(403, '허용되지 않은 주소입니다');
+    const method = raw.method ?? 'GET';
+    if (method === 'GET' || method === 'HEAD') return;
+    const origin = raw.headers.origin;
+    if (origin && !allowedHosts.has(origin.replace(/^https?:\/\//, '').toLowerCase())) throw new HttpError(403, '허용되지 않은 출처입니다');
+    const type = String(raw.headers['content-type'] ?? '');
+    const hasBody = Number(raw.headers['content-length'] ?? 0) > 0 || raw.headers['transfer-encoding'] !== undefined;
+    if (hasBody && !type.toLowerCase().startsWith('application/json')) throw new HttpError(415, 'JSON 요청만 받습니다');
+  };
+}
+
 const isProvider = (v: unknown): v is ProviderId => typeof v === 'string' && v in PROVIDERS;
 
 export function createApp(deps: AppDeps): http.RequestListener {
@@ -123,6 +143,8 @@ export function createApp(deps: AppDeps): http.RequestListener {
     changed();
   });
 
+  router.on('GET', '/api/health', () => ({ app: 'ai-company' }));
+
   registerExternal(router, { store, hub, baseUrl: deps.baseUrl });
-  return router.listener(serveStatic(deps.publicDir));
+  return router.listener(serveStatic(deps.publicDir), localOnlyGuard(deps.baseUrl));
 }

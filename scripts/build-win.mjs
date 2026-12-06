@@ -77,6 +77,7 @@ fs.copyFileSync(path.join(root, '.env.example'), path.join(outDir, '.env.example
 fs.writeFileSync(path.join(outDir, '사용법.txt'), [
   'AI 회사 사용법 (Windows)',
   '',
+  '0. 먼저 zip 파일을 마우스 오른쪽 버튼 → "압축 풀기"로 풀어 주세요. (zip 안에서 바로 실행하면 설정과 기록이 저장되지 않습니다.)',
   '1. ai-company.exe 를 더블클릭합니다. 검은 창이 뜨고 브라우저에 채팅방이 열립니다.',
   '   (처음 실행할 때 "Windows의 PC 보호" 창이 뜨면 "추가 정보" → "실행"을 누르세요.)',
   '2. 처음 실행하면 이 폴더에 .env 파일이 생깁니다. 메모장으로 열고,',

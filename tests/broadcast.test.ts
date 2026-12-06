@@ -40,6 +40,7 @@ test('one failing adapter does not stop others', async () => {
   await s.runs.wait(r.id);
   const gpt = s.answers().find((m) => m.authorId === s.byName('GPT').id)!;
   expect(gpt.text).toBe('⚠️ 인증 실패 (API 키 확인)');
+  expect(gpt.kind).toBe('error');   // 다음 질문의 맥락에 들어가지 않도록
   expect(gpt.done).toBe(true);
   expect(states).toEqual(['working', 'failed']);
   expect(s.answers().filter((m) => m.text.startsWith('ok'))).toHaveLength(2);

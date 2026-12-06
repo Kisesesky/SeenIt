@@ -35,8 +35,11 @@ async function api(method, path, body) {
 }
 
 // ---------- 상태 불러오기 / 실시간 ----------
+let loadSeq = 0;
 async function loadState() {
+  const mine = ++loadSeq;
   const s = await api('GET', '/api/state');
+  if (mine !== loadSeq) return; // 더 나중에 시작한 불러오기가 있으면 이 (오래된) 결과는 버린다
   state.participants = s.participants;
   state.messages = new Map(s.messages.map((m) => [m.id, m]));
   state.activeRun = s.activeRun;
@@ -55,14 +58,18 @@ async function refreshParticipants() {
   renderMessages();
 }
 
+// 실시간 연결이 열린 뒤에 전체 상태를 다시 읽는다: 연결 전에 일어난 일(예: 작업 종료)을 놓치지 않기 위해.
 function connect() {
   const es = new EventSource('/api/events');
-  es.onopen = () => { $('conn').textContent = ''; };
+  es.onopen = () => {
+    $('conn').textContent = '';
+    loadState().catch((err) => { $('conn').textContent = `불러오지 못했습니다: ${err.message}`; });
+  };
   es.onmessage = (ev) => handleEvent(JSON.parse(ev.data));
   es.onerror = () => {
     es.close();
     $('conn').textContent = '연결이 끊겼습니다. 다시 연결하는 중…';
-    setTimeout(() => loadState().then(connect, connect), 3000);
+    setTimeout(connect, 3000);
   };
 }
 
@@ -259,4 +266,5 @@ $('copy-invite').addEventListener('click', async () => {
   catch { $('invite-url').select(); }
 });
 
-loadState().then(connect, (err) => { $('conn').textContent = `불러오지 못했습니다: ${err.message}`; connect(); });
+loadState().catch(() => {}); // 첫 화면을 빨리 그린다
+connect();
