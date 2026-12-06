@@ -54,6 +54,7 @@ export class RunManager {
     })();
     this.active.set(roomId, { run, controller, work, done });
     this.finished.set(run.id, done);
+    void done.then(() => this.finished.delete(run.id)); // 끝난 실행은 지운다 (기다리는 쪽이 없어도 쌓이지 않게)
     return run;
   }
 

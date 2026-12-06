@@ -40,7 +40,10 @@ export function loadConfig(opts: { baseDir?: string; env?: NodeJS.ProcessEnv } =
   const baseDir = opts.baseDir ?? defaultBaseDir();
   const envFile = path.join(baseDir, '.env');
   const fromFile = fs.existsSync(envFile) ? dotenv.parse(fs.readFileSync(envFile)) : {};
-  const env: Record<string, string | undefined> = { ...fromFile, ...(opts.env ?? process.env) };
+  const shell = opts.env ?? process.env;
+  // 셸 환경변수가 우선하지만, 비어 있는 값은 .env 값을 덮지 않는다.
+  const env: Record<string, string | undefined> = { ...fromFile };
+  for (const [k, v] of Object.entries(shell)) if (v !== undefined && v.trim() !== '') env[k] = v;
 
   const keys: Partial<Record<ProviderId, string>> = {};
   for (const [provider, name] of Object.entries(KEY_ENV) as [ProviderId, string][]) {
@@ -52,7 +55,7 @@ export function loadConfig(opts: { baseDir?: string; env?: NodeJS.ProcessEnv } =
     baseDir,
     dataDir: env.SEENIT_DATA_DIR?.trim() || path.join(baseDir, 'data'),
     keys,
-    port: Number.isFinite(port) && port > 0 ? port : DEFAULT_PORT,
+    port: Number.isFinite(port) && port > 0 && port <= 65535 ? port : DEFAULT_PORT,
   };
 }
 

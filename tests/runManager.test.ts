@@ -68,3 +68,12 @@ test('unsubscribe stops events', () => {
   hub.publish('other', { type: 'participants.updated' });
   expect(got).toHaveLength(1);
 });
+
+test('finished runs are not kept around when nobody waits', async () => {
+  const { runs } = setup();
+  for (let i = 0; i < 3; i++) {
+    runs.start('main', 'broadcast', async () => {});
+    await new Promise((res) => setTimeout(res, 5));
+  }
+  expect((runs as any).finished.size).toBe(0);
+});

@@ -203,3 +203,9 @@ test('GET /api/health identifies the app', async () => {
   const b = await boot();
   expect((await b.api('GET', '/api/health')).json).toEqual({ app: 'seenit' });
 });
+
+test('JSON null or array body → 400, not 500', async () => {
+  const b = await boot();
+  expect((await b.api('POST', '/api/messages', null)).status).toBe(400);
+  expect((await b.api('POST', '/api/participants', [1])).status).toBe(400);
+});

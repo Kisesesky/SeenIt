@@ -7,6 +7,15 @@ const FALLBACK_MODELS = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude
 // adaptive thinking / effort 를 받지 않는 예전 모델
 const LEGACY_MODELS = /^claude-(haiku-4-5|3|sonnet-4-5|opus-4-5|opus-4-1|opus-4-0|sonnet-4-0)/;
 
+/** 모델마다 받을 수 있는 출력 토큰 상한이 다르다. 넘기면 400 오류가 난다. */
+export function maxTokensFor(modelId: string): number {
+  if (/^claude-3-haiku|^claude-3-opus|^claude-3-sonnet/.test(modelId)) return 4096;
+  if (/^claude-3-5/.test(modelId)) return 8192;
+  if (/^claude-3-7/.test(modelId)) return 64000;
+  if (/^claude-opus-4-(0|1)/.test(modelId) || /^claude-opus-4-2025/.test(modelId)) return 32000;
+  return 64000;
+}
+
 export function createAnthropicAdapter(apiKey: string, timeoutMs: number, opts: AdapterOptions = {}): ModelAdapter {
   const client = new Anthropic({ apiKey, timeout: timeoutMs, maxRetries: 1, ...(opts.fetch ? { fetch: opts.fetch } : {}) });
   return {
@@ -16,7 +25,7 @@ export function createAnthropicAdapter(apiKey: string, timeoutMs: number, opts: 
         const legacy = LEGACY_MODELS.test(req.modelId);
         const params: Record<string, unknown> = {
           model: req.modelId,
-          max_tokens: 64000,
+          max_tokens: maxTokensFor(req.modelId),
           system: req.system,
           messages: req.turns,
           ...(legacy ? {} : { thinking: { type: 'adaptive' }, output_config: { effort: 'medium' } }),

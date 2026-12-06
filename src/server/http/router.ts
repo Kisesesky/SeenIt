@@ -22,7 +22,10 @@ export function readJson(raw: http.IncomingMessage): Promise<any> {
       if (size > MAX_BODY) return;
       const text = Buffer.concat(chunks).toString('utf8');
       if (!text) return resolve({});
-      try { resolve(JSON.parse(text)); } catch { reject(new HttpError(400, 'JSON 형식이 올바르지 않습니다')); }
+      let parsed: unknown;
+      try { parsed = JSON.parse(text); } catch { return reject(new HttpError(400, 'JSON 형식이 올바르지 않습니다')); }
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return reject(new HttpError(400, 'JSON 객체가 필요합니다'));
+      resolve(parsed);
     });
     raw.on('error', reject);
   });

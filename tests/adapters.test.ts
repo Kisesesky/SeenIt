@@ -78,3 +78,20 @@ test('anthropic adapter: refusal stop_reason becomes AdapterError kind refusal',
   expect(err).toBeInstanceOf(AdapterError);
   expect(err.kind).toBe('refusal');
 });
+
+test.each([
+  ['claude-opus-5-5', 64000], ['claude-opus-4-1', 32000], ['claude-opus-4-0', 32000],
+  ['claude-3-5-haiku-latest', 8192], ['claude-3-haiku-20240307', 4096],
+])('anthropic adapter caps max_tokens for %s', async (modelId, expected) => {
+  let sent: any;
+  const fetch = async (_u: any, init: any) => { sent = JSON.parse(init.body); return anthropicStream(['x']); };
+  await createAnthropicAdapter(KEY, 5000, { fetch: fetch as typeof globalThis.fetch }).generate(req({ modelId }));
+  expect(sent.max_tokens).toBe(expected);
+});
+
+test('status code wins over a message that mentions timeout', async () => {
+  const fetch = async () => new Response(JSON.stringify({ error: { message: 'Rate limit reached, retry after timeout window' } }), { status: 429, headers: { 'content-type': 'application/json' } });
+  const a = createOpenAICompatibleAdapter(KEY, 'https://example.test/v1', 5000, { fetch: fetch as typeof globalThis.fetch });
+  const err = await a.generate(req()).catch((e) => e);
+  expect(err.kind).toBe('rate_limit');
+});

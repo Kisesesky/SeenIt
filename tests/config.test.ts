@@ -68,3 +68,9 @@ test('instance lock: live instance is reported, dead one is ignored', async () =
   fs.writeFileSync(path.join(dir, 'instance.json'), 'garbage');
   expect(readInstanceLock(dir)).toBeNull();
 });
+
+test('.env key is used when the shell has the same variable set to empty', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aic-envwin-'));
+  fs.writeFileSync(path.join(dir, '.env'), 'OPENAI_API_KEY=from-file\n');
+  expect(loadConfig({ baseDir: dir, env: { OPENAI_API_KEY: '' } }).keys).toEqual({ openai: 'from-file' });
+});
