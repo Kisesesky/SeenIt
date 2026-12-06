@@ -1,0 +1,30 @@
+export type ProviderId = 'anthropic' | 'openai' | 'google' | 'xai' | 'deepseek' | 'moonshot';
+export type ParticipantKind = 'user' | 'model' | 'external';
+export type Participant = {
+  id: string;
+  roomId: string;
+  kind: ParticipantKind;
+  name: string;
+  provider: ProviderId | null;
+  modelId: string | null;
+  role: string;
+  enabled: boolean;
+  isLead: boolean;
+  sortOrder: number;
+};
+export type MessageKind = 'chat' | 'assignment' | 'final' | 'error' | 'system';
+export type Message = {
+  id: string;
+  roomId: string;
+  seq: number;
+  authorId: string;
+  runId: string | null;
+  kind: MessageKind;
+  text: string;
+  done: boolean;
+  createdAt: number;
+};
+export type RunMode = 'broadcast' | 'delegate';
+export type RunStatus = 'running' | 'done' | 'failed' | 'cancelled';
+export type Run = { id: string; roomId: string; mode: RunMode; status: RunStatus; startedAt: number; endedAt: number | null };
+export type WorkState = 'waiting' | 'working' | 'done' | 'failed' | 'cancelled';

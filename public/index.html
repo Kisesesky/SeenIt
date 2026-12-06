@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SeenIt</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <h1>SeenIt</h1>
+      <div class="status" id="conn" aria-live="polite"></div>
+      <div class="actions">
+        <button type="button" id="invite" class="ghost">초대 주소</button>
+        <button type="button" id="open-settings" data-testid="open-settings" class="ghost">설정</button>
+      </div>
+    </header>
+
+    <main class="chat">
+      <ol class="messages" id="messages" aria-live="polite"></ol>
+      <form class="composer" id="composer" data-testid="composer">
+        <fieldset class="modes" id="modes">
+          <legend class="sr-only">일하는 방식</legend>
+          <label><input type="radio" name="mode" value="broadcast" checked> 다 같이 답하기</label>
+          <label><input type="radio" name="mode" value="delegate"> 팀장 위임</label>
+          <span class="hint" id="delegate-reason" data-testid="delegate-reason"></span>
+        </fieldset>
+        <div class="row">
+          <textarea id="input" data-testid="input" rows="2" maxlength="8000" placeholder="회사에 맡길 일을 적어 주세요 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
+          <button type="submit" id="send" data-testid="send">보내기</button>
+        </div>
+        <div class="error" id="form-error" role="alert"></div>
+      </form>
+    </main>
+
+    <aside class="team" aria-label="팀 현황">
+      <h2>팀 현황</h2>
+      <ul id="team"></ul>
+    </aside>
+  </div>
+
+  <dialog id="settings" class="settings">
+    <form method="dialog" class="settings-head">
+      <h2>직원 설정</h2>
+      <button type="submit" data-testid="close-settings" class="ghost">닫기</button>
+    </form>
+    <p class="hint">API 키가 없는 회사의 직원은 "(키 없음)"으로 표시되고 일하지 않습니다. 키는 프로그램 폴더의 <code>.env</code> 파일에 넣으세요.</p>
+    <div id="staff-list"></div>
+    <button type="button" id="add-staff" class="ghost">+ 직원 추가</button>
+  </dialog>
+
+  <dialog id="invite-dialog" class="settings">
+    <form method="dialog" class="settings-head">
+      <h2>초대 주소</h2>
+      <button type="submit" class="ghost">닫기</button>
+    </form>
+    <p>외부 비서 AI가 이 주소를 열면 방에 들어오는 방법이 나옵니다. (2단계에서 외부 비서 연결에 씁니다. 지금은 이 컴퓨터 안에서만 열립니다.)</p>
+    <div class="row"><input id="invite-url" readonly><button type="button" id="copy-invite">복사</button></div>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>
