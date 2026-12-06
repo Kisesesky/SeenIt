@@ -7,8 +7,8 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "dev": "tsx watch src/server/index.ts",
-    "start": "tsx src/server/index.ts",
+    "dev": "node --no-warnings --watch --import tsx src/server/index.ts",
+    "start": "node --no-warnings --import tsx src/server/index.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "smoke": "tsx scripts/smoke.ts",
