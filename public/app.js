@@ -1,4 +1,4 @@
-// AI 회사 — 브라우저 쪽. 모든 텍스트는 textContent 로만 넣는다 (HTML 주입 방지).
+// SeenIt — 브라우저 쪽. 모든 텍스트는 textContent 로만 넣는다 (HTML 주입 방지).
 const state = {
   participants: [],
   messages: new Map(), // id → message

@@ -41,7 +41,7 @@ fs.writeFileSync(path.join(dist, 'sea-config.json'), JSON.stringify(seaConfig, n
 run(process.execPath, ['--experimental-sea-config', path.join(dist, 'sea-config.json')]);
 
 // 4. 같은 버전의 Node 실행 파일 준비
-const exeName = isWin ? 'ai-company.exe' : 'ai-company';
+const exeName = isWin ? 'SeenIt.exe' : 'seenit';
 const exePath = path.join(dist, exeName);
 if (isWin) {
   const local = process.env.NODE_WIN_EXE;
@@ -69,20 +69,20 @@ run(process.execPath, [path.join(root, 'node_modules/postject/dist/cli.js'), exe
 if (!isWin) fs.chmodSync(exePath, 0o755);
 
 // 6. 배포 폴더 + zip
-const outDir = path.join(dist, isWin ? 'ai-company-windows' : 'ai-company-linux');
+const outDir = path.join(dist, isWin ? 'SeenIt-windows' : 'SeenIt-linux');
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir);
 fs.copyFileSync(exePath, path.join(outDir, exeName));
 fs.copyFileSync(path.join(root, '.env.example'), path.join(outDir, '.env.example'));
 fs.writeFileSync(path.join(outDir, '사용법.txt'), [
-  'AI 회사 사용법 (Windows)',
+  'SeenIt 사용법 (Windows)',
   '',
   '0. 먼저 zip 파일을 마우스 오른쪽 버튼 → "압축 풀기"로 풀어 주세요. (zip 안에서 바로 실행하면 설정과 기록이 저장되지 않습니다.)',
-  '1. ai-company.exe 를 더블클릭합니다. 검은 창이 뜨고 브라우저에 채팅방이 열립니다.',
+  '1. SeenIt.exe 를 더블클릭합니다. 검은 창이 뜨고 브라우저에 채팅방이 열립니다.',
   '   (처음 실행할 때 "Windows의 PC 보호" 창이 뜨면 "추가 정보" → "실행"을 누르세요.)',
   '2. 처음 실행하면 이 폴더에 .env 파일이 생깁니다. 메모장으로 열고,',
   '   가지고 있는 AI 회사의 API 키를 = 뒤에 붙여넣고 저장합니다.',
-  '3. 검은 창을 닫고 ai-company.exe 를 다시 실행하면 AI들이 연결됩니다.',
+  '3. 검은 창을 닫고 SeenIt.exe 를 다시 실행하면 AI들이 연결됩니다.',
   '4. 끝내려면 검은 창을 닫습니다.',
   '',
   '대화 기록은 이 폴더의 data 폴더에 저장됩니다.',

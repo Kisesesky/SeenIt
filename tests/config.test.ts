@@ -31,8 +31,8 @@ test('reads .env file in baseDir, env argument wins', () => {
   expect(c.port).toBe(5000);
 });
 
-test('AI_COMPANY_DATA_DIR overrides data dir', () => {
-  const c = loadConfig({ baseDir: tmp, env: { AI_COMPANY_DATA_DIR: '/x/y' } });
+test('SEENIT_DATA_DIR overrides data dir', () => {
+  const c = loadConfig({ baseDir: tmp, env: { SEENIT_DATA_DIR: '/x/y' } });
   expect(c.dataDir).toBe('/x/y');
 });
 

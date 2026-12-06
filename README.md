@@ -1,4 +1,4 @@
-# AI 회사
+# SeenIt
 
 여러 AI가 한 회사처럼 함께 일하는 채팅방입니다. 내 컴퓨터에서 실행하고 브라우저로 씁니다.
 
@@ -49,8 +49,8 @@ OPENAI_API_KEY=sk-...
 
 ### Windows
 
-1. `ai-company-windows.zip` 을 **우클릭 → 압축 풀기**로 풉니다. zip 안에서 바로 실행하면 설정과 기록이 저장되지 않습니다. (만드는 법은 아래 "개발자용" 참고)
-2. **`ai-company.exe`** 를 더블클릭합니다. Node.js 설치는 필요 없습니다.
+1. `SeenIt-windows.zip` 을 **우클릭 → 압축 풀기**로 풉니다. zip 안에서 바로 실행하면 설정과 기록이 저장되지 않습니다. (만드는 법은 아래 "개발자용" 참고)
+2. **`SeenIt.exe`** 를 더블클릭합니다. Node.js 설치는 필요 없습니다.
    - "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요.
 3. 처음 실행하면 같은 폴더에 `.env` 가 생깁니다. 메모장으로 열어 키를 넣고, 다시 실행합니다.
 
@@ -83,9 +83,9 @@ npm start              # http://127.0.0.1:4317 (사용 중이면 다음 포트)
 npm test               # 단위·서버 테스트
 npm run test:e2e       # 브라우저 테스트 (Playwright 필요)
 npm run smoke          # .env 키로 각 AI에 실제로 한 번씩 물어보기
-npm run build:win      # dist/ai-company-windows.zip 만들기 (zip/unzip 필요, nodejs.org 에서 node.exe 를 받음)
+npm run build:win      # dist/SeenIt-windows.zip 만들기 (zip/unzip 필요, nodejs.org 에서 node.exe 를 받음)
 ```
 
-환경변수: `PORT` (기본 4317), `NO_BROWSER=1` (브라우저 자동으로 열지 않기), `AI_COMPANY_DATA_DIR` (기록 저장 위치).
+환경변수: `PORT` (기본 4317), `NO_BROWSER=1` (브라우저 자동으로 열지 않기), `SEENIT_DATA_DIR` (기록 저장 위치).
 
 설계: `docs/superpowers/specs/2026-12-06-ai-company-design.md` · 계획: `docs/superpowers/plans/2026-12-06-ai-company.md`

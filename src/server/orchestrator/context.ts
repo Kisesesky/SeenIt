@@ -25,7 +25,7 @@ export function staffSystemPrompt(self: Participant, companyRoster: Participant[
     .map((p) => `- ${p.name}: ${p.role}`)
     .join('\n');
   return [
-    '당신은 여러 AI가 한 회사처럼 함께 일하는 "AI 회사"의 직원입니다.',
+    '당신은 여러 AI가 한 회사처럼 함께 일하는 "SeenIt"의 직원입니다.',
     `당신은 ${self.name}이고, 담당은 "${self.role}"입니다.`,
     colleagues ? `동료:\n${colleagues}` : '',
     '대화에서 다른 사람의 말은 [이름]으로 표시됩니다. 당신의 답에는 이름표를 붙이지 마세요.',

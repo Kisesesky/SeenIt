@@ -143,7 +143,7 @@ export function createApp(deps: AppDeps): http.RequestListener {
     changed();
   });
 
-  router.on('GET', '/api/health', () => ({ app: 'ai-company' }));
+  router.on('GET', '/api/health', () => ({ app: 'seenit' }));
 
   registerExternal(router, { store, hub, baseUrl: deps.baseUrl });
   return router.listener(serveStatic(deps.publicDir), localOnlyGuard(deps.baseUrl));

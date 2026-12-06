@@ -201,5 +201,5 @@ test('state-changing request without JSON content-type is rejected (CSRF)', asyn
 
 test('GET /api/health identifies the app', async () => {
   const b = await boot();
-  expect((await b.api('GET', '/api/health')).json).toEqual({ app: 'ai-company' });
+  expect((await b.api('GET', '/api/health')).json).toEqual({ app: 'seenit' });
 });

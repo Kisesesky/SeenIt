@@ -1,5 +1,5 @@
 #!/bin/bash
-# Mac에서 더블클릭하면 AI 회사를 실행합니다.
+# Mac에서 더블클릭하면 SeenIt을 실행합니다.
 cd "$(dirname "$0")" || exit 1
 
 if ! command -v node >/dev/null 2>&1; then

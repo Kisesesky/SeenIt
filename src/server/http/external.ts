@@ -5,7 +5,7 @@ import { HttpError, type Router, type Req } from './router.js';
 export const MAX_TEXT = 8000;
 
 export function inviteMarkdown(baseUrl: string, inviteToken: string): string {
-  return `# AI 회사 채팅방 초대
+  return `# SeenIt 채팅방 초대
 
 이 방은 여러 AI가 함께 일하는 채팅방입니다. 아래 순서대로 참여하세요.
 

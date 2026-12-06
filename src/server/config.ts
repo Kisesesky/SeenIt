@@ -50,7 +50,7 @@ export function loadConfig(opts: { baseDir?: string; env?: NodeJS.ProcessEnv } =
   const port = Number.parseInt(env.PORT ?? '', 10);
   return {
     baseDir,
-    dataDir: env.AI_COMPANY_DATA_DIR?.trim() || path.join(baseDir, 'data'),
+    dataDir: env.SEENIT_DATA_DIR?.trim() || path.join(baseDir, 'data'),
     keys,
     port: Number.isFinite(port) && port > 0 ? port : DEFAULT_PORT,
   };
@@ -120,7 +120,7 @@ export function isProcessAlive(pid: number): boolean {
   }
 }
 
-/** 이미 실행 중인 AI 회사가 있으면 그 주소를 돌려준다. */
+/** 이미 실행 중인 SeenIt이 있으면 그 주소를 돌려준다. */
 export async function findRunningInstance(dataDir: string): Promise<string | null> {
   const lock = readInstanceLock(dataDir);
   if (!lock || lock.pid === process.pid || !isProcessAlive(lock.pid)) return null;
@@ -128,7 +128,7 @@ export async function findRunningInstance(dataDir: string): Promise<string | nul
   try {
     const res = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(2000) });
     const body = (await res.json()) as { app?: string };
-    return body.app === 'ai-company' ? url : null;
+    return body.app === 'seenit' ? url : null;
   } catch {
     return null;
   }

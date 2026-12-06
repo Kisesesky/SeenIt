@@ -25,12 +25,12 @@ async function main() {
   }
   const running = await findRunningInstance(config.dataDir);
   if (running) {
-    console.log(`AI 회사가 이미 실행 중입니다: ${running}`);
+    console.log(`SeenIt이 이미 실행 중입니다: ${running}`);
     console.log('브라우저에서 그 창을 엽니다. 이 창은 닫아도 됩니다.');
     if (process.env.NO_BROWSER !== '1') openBrowser(running);
     return;
   }
-  const store = openStore(path.join(config.dataDir, 'company.db'));
+  const store = openStore(path.join(config.dataDir, 'seenit.db'));
   store.markInterruptedRuns();
   store.ensureRoom(ROOM);
   const hub = new EventHub();
@@ -48,7 +48,7 @@ async function main() {
   server.listen(port, '127.0.0.1', () => {
     writeInstanceLock(config.dataDir, port);
     const connected = Object.keys(adapters);
-    console.log(`AI 회사가 열렸습니다: ${baseUrl}`);
+    console.log(`SeenIt이 열렸습니다: ${baseUrl}`);
     console.log(connected.length ? `연결된 AI 회사: ${connected.join(', ')}` : '⚠️ 연결된 AI가 없습니다. .env 파일에 API 키를 넣고 다시 실행하세요.');
     console.log('끝내려면 이 창을 닫거나 Ctrl+C 를 누르세요.');
     if (process.env.NO_BROWSER !== '1') openBrowser(baseUrl);
