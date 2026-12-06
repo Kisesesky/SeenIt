@@ -3,7 +3,7 @@ import type { ChatTurn } from '../adapters/types.js';
 import type { Store } from '../db.js';
 import type { Participant } from '../types.js';
 import { activeStaff, participantNames, postMessage, streamInto, type OrchestratorDeps, type StreamResult } from './broadcast.js';
-import { buildRoomTurns, staffSystemPrompt } from './context.js';
+import { buildRoomTurns, staffSystemPrompt, HISTORY_WINDOW } from './context.js';
 import type { RunContext } from './runManager.js';
 
 export type Assignment = { participantId: string; task: string };
@@ -68,8 +68,9 @@ export async function runDelegate(deps: OrchestratorDeps, ctx: RunContext, roomI
   const { lead, staff } = availability;
   const roster = store.listParticipants(roomId);
   const names = participantNames(store, roomId);
-  const history = store.listMessages(roomId);
-  const request = [...history].reverse().find((m) => m.kind === 'chat' && store.getParticipant(m.authorId)?.kind === 'user')?.text ?? '';
+  const history = store.listMessages(roomId, { limit: HISTORY_WINDOW });
+  const userIds = new Set(roster.filter((p) => p.kind === 'user').map((p) => p.id));
+  const request = [...history].reverse().find((m) => m.kind === 'chat' && userIds.has(m.authorId))?.text ?? '';
   const system = staffSystemPrompt(lead, roster);
   const baseTurns = buildRoomTurns(history, lead.id, names);
   const leadAdapter = adapters[lead.provider!]!;

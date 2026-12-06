@@ -36,8 +36,10 @@ async function api(method, path, body) {
 
 // ---------- 상태 불러오기 / 실시간 ----------
 let loadSeq = 0;
+let partSeq = 0; // 직원 목록 새로고침 순서 — 늦게 도착한 오래된 응답은 버린다
 async function loadState() {
   const mine = ++loadSeq;
+  ++partSeq;
   const s = await api('GET', '/api/state');
   if (mine !== loadSeq) return; // 더 나중에 시작한 불러오기가 있으면 이 (오래된) 결과는 버린다
   state.participants = s.participants;
@@ -50,7 +52,9 @@ async function loadState() {
 }
 
 async function refreshParticipants() {
+  const mine = ++partSeq;
   const s = await api('GET', '/api/state');
+  if (mine !== partSeq) return;
   state.participants = s.participants;
   state.delegation = s.delegation;
   renderTeam();
@@ -97,7 +101,7 @@ function handleEvent(e) {
       renderTeam();
       break;
     case 'participants.updated':
-      refreshParticipants();
+      refreshParticipants().catch((err) => { $('conn').textContent = `직원 목록을 불러오지 못했습니다: ${err.message}`; });
       break;
   }
 }

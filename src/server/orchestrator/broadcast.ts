@@ -3,7 +3,7 @@ import { AdapterError, type ChatTurn } from '../adapters/types.js';
 import type { Store } from '../db.js';
 import type { EventHub } from '../events.js';
 import type { MessageKind, Participant } from '../types.js';
-import { buildRoomTurns, staffSystemPrompt } from './context.js';
+import { buildRoomTurns, staffSystemPrompt, HISTORY_WINDOW } from './context.js';
 import { SYSTEM_AUTHOR, type RunContext } from './runManager.js';
 
 export type OrchestratorDeps = { store: Store; hub: EventHub; adapters: Adapters };
@@ -52,7 +52,7 @@ export async function streamInto(
         hub.publish(roomId, { type: 'message.delta', messageId: created.id, delta });
       },
     });
-    if (ctx.signal.aborted) throw new AdapterError('중단됨', 'cancelled');
+    // 답을 다 받은 뒤에 중단이 눌렸으면 받은 답은 그대로 둔다.
     finish(text);
     ctx.setWork(participant.id, 'done');
     return { ok: true, text };
@@ -76,7 +76,7 @@ export async function runBroadcast(deps: OrchestratorDeps, ctx: RunContext, room
     postMessage(deps, ctx, roomId, SYSTEM_AUTHOR, 'system', NO_STAFF_TEXT);
     return;
   }
-  const history = deps.store.listMessages(roomId);
+  const history = deps.store.listMessages(roomId, { limit: HISTORY_WINDOW });
   const names = participantNames(deps.store, roomId);
   const roster = deps.store.listParticipants(roomId);
   await Promise.allSettled(

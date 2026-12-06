@@ -2,6 +2,8 @@ import type { ChatTurn } from '../adapters/types.js';
 import type { Message, Participant } from '../types.js';
 
 export const CONTEXT_LIMIT = 30;
+/** 맥락을 만들 때 저장소에서 읽는 최근 메시지 수 (오류·배정 메시지를 걸러내도 30개가 남을 만큼). */
+export const HISTORY_WINDOW = 200;
 
 export function buildRoomTurns(messages: Message[], selfId: string, names: Map<string, string>): ChatTurn[] {
   const usable = messages.filter((m) => (m.kind === 'chat' || m.kind === 'final') && m.done && m.text.trim() !== '').slice(-CONTEXT_LIMIT);
