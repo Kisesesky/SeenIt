@@ -46,3 +46,13 @@ test('findFreePort throws when all attempts busy', async () => {
   const p = await listen();
   await expect(findFreePort(p, 1)).rejects.toThrow('사용할 수 있는 포트가 없습니다');
 });
+
+test('ensureEnvFile creates .env from template once and reports it', async () => {
+  const { ensureEnvFile } = await import('../src/server/config.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aic-ensure-'));
+  expect(ensureEnvFile(dir)).toBe(true);
+  expect(fs.readFileSync(path.join(dir, '.env'), 'utf8')).toContain('ANTHROPIC_API_KEY=');
+  fs.writeFileSync(path.join(dir, '.env'), 'ANTHROPIC_API_KEY=mine');
+  expect(ensureEnvFile(dir)).toBe(false);
+  expect(fs.readFileSync(path.join(dir, '.env'), 'utf8')).toBe('ANTHROPIC_API_KEY=mine');
+});

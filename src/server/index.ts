@@ -11,7 +11,7 @@ async function main() {
     console.error('이 프로그램은 Node.js 22 이상이 필요합니다. https://nodejs.org 에서 Node.js 22(LTS) 최신 버전으로 업데이트하세요.');
     process.exit(1);
   }
-  const { loadConfig, findFreePort, isSea } = await import('./config.js');
+  const { loadConfig, findFreePort, isSea, ensureEnvFile } = await import('./config.js');
   const { openStore } = await import('./db.js');
   const { EventHub } = await import('./events.js');
   const { RunManager } = await import('./orchestrator/runManager.js');
@@ -19,6 +19,10 @@ async function main() {
   const { createApp, ROOM } = await import('./http/api.js');
 
   const config = loadConfig();
+  if (ensureEnvFile(config.baseDir)) {
+    console.log(`API 키를 넣을 파일을 만들었습니다: ${path.join(config.baseDir, '.env')}`);
+    console.log('이 파일을 메모장(또는 텍스트 편집기)으로 열어 키를 넣고, 프로그램을 다시 실행하세요.');
+  }
   const store = openStore(path.join(config.dataDir, 'company.db'));
   store.markInterruptedRuns();
   store.ensureRoom(ROOM);
@@ -45,7 +49,7 @@ async function main() {
 
 function openBrowser(url: string) {
   const [cmd, args] = process.platform === 'darwin' ? ['open', [url]]
-    : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url]]
+    : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
     : ['xdg-open', [url]];
   try {
     const child = spawn(cmd, args as string[], { stdio: 'ignore', detached: true });
