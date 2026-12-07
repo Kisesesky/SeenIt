@@ -23,7 +23,7 @@ async function bootPublic(publicUrl: string | null = 'https://abc.trycloudflare.
   return { store, base, inviteToken, notified, advance: (ms: number) => { clock += ms; } };
 }
 
-const LOCAL_ONLY = ['/', '/index.html', '/app.js', '/api/rooms', '/api/rooms/main/state', '/api/providers', '/api/events?room=main'];
+const LOCAL_ONLY = ['/', '/index.html', '/app.js', '/rooms.js', '/api/rooms', '/api/rooms/main/state', '/api/providers', '/api/events?room=main'];
 test.each(LOCAL_ONLY)('public server does not serve %s', async (p) => {
   const b = await bootPublic();
   expect((await fetch(b.base + p)).status).toBe(404);

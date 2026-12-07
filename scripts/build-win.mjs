@@ -14,7 +14,7 @@ const target = targetArg > 0 ? process.argv[targetArg + 1] : 'win-x64';
 if (!['win-x64', 'linux-x64'].includes(target)) throw new Error(`지원하지 않는 대상: ${target}`);
 const isWin = target === 'win-x64';
 const version = process.version;
-const PUBLIC_FILES = ['index.html', 'app.js', 'styles.css'];
+const PUBLIC_FILES = ['index.html', 'rooms.js', 'app.js', 'styles.css'];
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit', cwd: root });
 
 fs.mkdirSync(dist, { recursive: true });

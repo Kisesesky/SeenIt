@@ -132,6 +132,64 @@ test('run that ends before live updates connect does not leave the composer lock
   await page.close();
 });
 
+async function createRoom(page: any, template: '회의록' | '일정관리' | '빈 방', name: string) {
+  await page.click('[data-testid=new-room-open]');
+  await page.selectOption('[data-testid=new-room-template]', { label: template });
+  await page.fill('[data-testid=new-room-name]', name);
+  await page.click('[data-testid=new-room-create]');
+  await page.waitForSelector(`#rooms .room-item.current:has-text("${name}")`);
+}
+const roomItem = (name: string) => `#rooms .room-item:has-text("${name}")`;
+
+test('create a minutes room from the sidebar and it becomes the current room', async () => {
+  const page = await open();
+  await createRoom(page, '회의록', '주간회의');
+  await page.waitForFunction(() => document.querySelector('[data-testid=room-title]')?.textContent === '주간회의');
+  expect(await page.locator('[data-testid=room-purpose]').textContent()).toContain('결정사항');
+  await page.waitForSelector('.team [data-name="클로드"]:not(.off)');
+  expect(await page.locator('.team .member:not(.off)').count()).toBe(1);
+  await page.close();
+});
+
+test("switching rooms shows only that room's messages", async () => {
+  const page = await open();
+  await send(page, '일반 방 질문');
+  await page.waitForSelector('.bubble[data-author="클로드"] .text:text("claude-opus-5-5 답변")');
+  await page.waitForFunction(() => !(document.querySelector('[data-testid=input]') as HTMLTextAreaElement).disabled);
+  await page.click(roomItem('주간회의'));
+  await page.waitForSelector('#rooms .room-item.current:has-text("주간회의")');
+  await page.waitForFunction(() => document.querySelectorAll('.bubble').length === 0);
+  await page.click(roomItem('일반'));
+  await page.waitForSelector('.bubble:has-text("일반 방 질문")');
+  await page.close();
+});
+
+test('a run in another room marks it running and unread in the sidebar', async () => {
+  const page = await open();
+  await page.click(roomItem('주간회의'));
+  await page.waitForSelector('#rooms .room-item.current:has-text("주간회의")');
+  const post = (path: string, body?: unknown) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const { run } = await (await post('/api/rooms/main/messages', { text: '천천히 해줘', mode: 'broadcast' })).json();
+  await page.waitForSelector('#rooms .room-item.running:has-text("일반")');
+  await post(`/api/rooms/main/runs/${run.id}/cancel`);
+  await page.waitForSelector('#rooms .room-item.unread:has-text("일반")');
+  await page.waitForSelector('#rooms .room-item:has-text("일반"):not(.running)');
+  // 그 방으로 가면 안 읽음이 사라진다
+  await page.click(roomItem('일반'));
+  await page.waitForSelector('#rooms .room-item.current:has-text("일반"):not(.unread)');
+  await page.close();
+});
+
+test('the chosen room is remembered after reload', async () => {
+  const page = await open();
+  await page.click(roomItem('주간회의'));
+  await page.waitForSelector('#rooms .room-item.current:has-text("주간회의")');
+  await page.reload();
+  await page.waitForSelector('#rooms .room-item.current:has-text("주간회의")');
+  await page.waitForFunction(() => document.querySelector('[data-testid=room-title]')?.textContent === '주간회의');
+  await page.close();
+});
+
 test('screenshot', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
   await page.goto(base);

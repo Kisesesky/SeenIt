@@ -27,9 +27,9 @@ body { margin: 0; }
 
 .app {
   display: grid;
-  grid-template-columns: 1fr 260px;
+  grid-template-columns: 200px 1fr 260px;
   grid-template-rows: auto 1fr;
-  grid-template-areas: "top top" "chat team";
+  grid-template-areas: "top top top" "rooms chat team";
   height: 100vh;
 }
 .topbar { grid-area: top; display: flex; align-items: center; gap: 16px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
@@ -46,6 +46,22 @@ button.danger { border-color: #c44; color: #c44; }
 button.stop { background: #c44; border-color: #c44; }
 button:disabled { opacity: .5; cursor: default; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.rooms { grid-area: rooms; border-right: 1px solid var(--line); background: var(--panel); padding: 16px 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.rooms h2 { font-size: 14px; margin: 0 6px; color: var(--muted); }
+.rooms ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.room-item { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; background: transparent; color: var(--ink); border-color: transparent; }
+.room-item.current { background: var(--mine); font-weight: 600; }
+.room-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: none; }
+.room-item.unread .room-dot { display: block; background: var(--accent); }
+.room-item.running .room-dot { display: block; background: #2c8a4b; animation: blink 1s steps(2) infinite; }
+@media (prefers-reduced-motion: reduce) { .room-item.running .room-dot { animation: none; } }
+.room-head { padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); min-width: 0; }
+.room-head h2 { margin: 0; font-size: 16px; }
+.room-head p { margin: 2px 0 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new-room { width: min(420px, 94vw); }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); margin: 12px 0; }
 
 .chat { grid-area: chat; display: flex; flex-direction: column; min-height: 0; }
 .messages { list-style: none; margin: 0; padding: 20px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
@@ -97,7 +113,12 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 #invite-url { flex: 1; }
 
 @media (max-width: 760px) {
-  .app { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; grid-template-areas: "top" "team" "chat"; }
+  .app { grid-template-columns: 1fr; grid-template-rows: auto auto auto 1fr; grid-template-areas: "top" "rooms" "team" "chat"; }
+  .rooms { border-right: 0; border-bottom: 1px solid var(--line); flex-direction: row; align-items: center; padding: 8px 10px; overflow-x: auto; overflow-y: hidden; }
+  .rooms h2 { display: none; }
+  .rooms ul { flex-direction: row; }
+  .room-item { white-space: nowrap; }
+  .rooms #new-room-open { flex: none; }
   .team { border-left: 0; border-bottom: 1px solid var(--line); max-height: 140px; }
   .team ul { flex-direction: row; flex-wrap: wrap; }
   .staff-row { grid-template-columns: 1fr; }
