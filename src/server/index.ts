@@ -16,7 +16,7 @@ async function main() {
   const { EventHub } = await import('./events.js');
   const { RunManager } = await import('./orchestrator/runManager.js');
   const { createAdapters } = await import('./adapters/registry.js');
-  const { createApp, ROOM } = await import('./http/api.js');
+  const { createApp } = await import('./http/api.js');
 
   const config = loadConfig();
   if (ensureEnvFile(config.baseDir)) {
@@ -32,7 +32,7 @@ async function main() {
   }
   const store = openStore(path.join(config.dataDir, 'seenit.db'));
   store.markInterruptedRuns();
-  store.ensureRoom(ROOM);
+  store.ensureRoom('main');
   const hub = new EventHub();
   const runs = new RunManager(store, hub);
   const adapters = createAdapters(config.keys);
@@ -40,7 +40,7 @@ async function main() {
   const baseUrl = `http://127.0.0.1:${port}`;
   const publicDir = isSea() ? null : path.join(config.baseDir, 'public');
 
-  const server = http.createServer(createApp({ store, hub, runs, adapters, publicDir, baseUrl: () => baseUrl }));
+  const server = http.createServer(createApp({ store, hub, runs, adapters, publicDir, baseUrl: () => baseUrl, externalUrl: () => null }));
   server.on('error', (err) => {
     console.error(`서버를 열지 못했습니다: ${(err as Error).message}`);
     process.exit(1);

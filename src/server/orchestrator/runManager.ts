@@ -1,5 +1,5 @@
 import type { Store } from '../db.js';
-import type { EventHub } from '../events.js';
+import { publishRoomActivity, type EventHub } from '../events.js';
 import type { Run, RunMode, WorkState } from '../types.js';
 
 /** 시스템 안내·오류 메시지의 작성자 ID (참여자 표에 없음) */
@@ -33,6 +33,7 @@ export class RunManager {
       },
     };
     this.hub.publish(roomId, { type: 'run.updated', run });
+    publishRoomActivity(this.store, this.hub, roomId);
 
     const done = (async () => {
       let status: 'done' | 'failed' | 'cancelled' = 'done';
@@ -50,6 +51,7 @@ export class RunManager {
         this.store.endRun(run.id, status);
         this.active.delete(roomId);
         this.hub.publish(roomId, { type: 'run.updated', run: this.store.getRun(run.id)! });
+        publishRoomActivity(this.store, this.hub, roomId);
       }
     })();
     this.active.set(roomId, { run, controller, work, done });

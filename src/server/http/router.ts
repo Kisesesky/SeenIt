@@ -4,28 +4,33 @@ export class HttpError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-export type Req = { method: string; path: string; params: Record<string, string>; query: URLSearchParams; headers: http.IncomingHttpHeaders; body: () => Promise<any> };
+export type Req = { method: string; path: string; params: Record<string, string>; query: URLSearchParams; headers: http.IncomingHttpHeaders; body: (opts?: { limit?: number }) => Promise<Record<string, unknown>> };
 export type Handler = (req: Req, res: http.ServerResponse) => unknown | Promise<unknown>;
 
 const MAX_BODY = 64 * 1024;
+/** 메시지를 보내는 경로의 본문 한도 */
+export const MESSAGE_BODY_LIMIT = 1024 * 1024;
 
-export function readJson(raw: http.IncomingMessage): Promise<any> {
+/** JSON 본문을 읽는다. application/x-www-form-urlencoded 이면 폼으로 읽어 객체로 바꾼다. */
+export function readJson(raw: http.IncomingMessage, limit = MAX_BODY): Promise<Record<string, unknown>> {
+  const isForm = String(raw.headers['content-type'] ?? '').toLowerCase().startsWith('application/x-www-form-urlencoded');
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks: Buffer[] = [];
     raw.on('data', (c: Buffer) => {
       size += c.length;
-      if (size > MAX_BODY) { reject(new HttpError(413, '요청이 너무 큽니다')); raw.resume(); return; }
+      if (size > limit) { reject(new HttpError(413, '요청이 너무 큽니다')); raw.resume(); return; }
       chunks.push(c);
     });
     raw.on('end', () => {
-      if (size > MAX_BODY) return;
+      if (size > limit) return;
       const text = Buffer.concat(chunks).toString('utf8');
       if (!text) return resolve({});
+      if (isForm) return resolve(Object.fromEntries(new URLSearchParams(text)));
       let parsed: unknown;
       try { parsed = JSON.parse(text); } catch { return reject(new HttpError(400, 'JSON 형식이 올바르지 않습니다')); }
       if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return reject(new HttpError(400, 'JSON 객체가 필요합니다'));
-      resolve(parsed);
+      resolve(parsed as Record<string, unknown>);
     });
     raw.on('error', reject);
   });
@@ -57,8 +62,8 @@ export class Router {
           const m = r.method === method ? r.pattern.exec(url.pathname) : null;
           if (!m) continue;
           const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
-          let bodyPromise: Promise<any> | undefined;
-          const result = await r.handler({ method, path: url.pathname, params, query: url.searchParams, headers: raw.headers, body: () => (bodyPromise ??= readJson(raw)) }, res);
+          let bodyPromise: Promise<Record<string, unknown>> | undefined;
+          const result = await r.handler({ method, path: url.pathname, params, query: url.searchParams, headers: raw.headers, body: (opts) => (bodyPromise ??= readJson(raw, opts?.limit)) }, res);
           if (!res.headersSent) {
             if (result === undefined) { res.writeHead(204); res.end(); } else sendJson(res, 200, result);
           }

@@ -40,7 +40,7 @@ let partSeq = 0; // 직원 목록 새로고침 순서 — 늦게 도착한 오�
 async function loadState() {
   const mine = ++loadSeq;
   ++partSeq;
-  const s = await api('GET', '/api/state');
+  const s = await api('GET', '/api/rooms/main/state');
   if (mine !== loadSeq) return; // 더 나중에 시작한 불러오기가 있으면 이 (오래된) 결과는 버린다
   state.participants = s.participants;
   state.messages = new Map(s.messages.map((m) => [m.id, m]));
@@ -53,7 +53,7 @@ async function loadState() {
 
 async function refreshParticipants() {
   const mine = ++partSeq;
-  const s = await api('GET', '/api/state');
+  const s = await api('GET', '/api/rooms/main/state');
   if (mine !== partSeq) return;
   state.participants = s.participants;
   state.delegation = s.delegation;
@@ -64,7 +64,7 @@ async function refreshParticipants() {
 
 // 실시간 연결이 열린 뒤에 전체 상태를 다시 읽는다: 연결 전에 일어난 일(예: 작업 종료)을 놓치지 않기 위해.
 function connect() {
-  const es = new EventSource('/api/events');
+  const es = new EventSource('/api/events?room=main');
   es.onopen = () => {
     $('conn').textContent = '';
     loadState().catch((err) => { $('conn').textContent = `불러오지 못했습니다: ${err.message}`; });
@@ -173,13 +173,13 @@ $('composer').addEventListener('submit', async (ev) => {
   $('form-error').textContent = '';
   try {
     if (state.activeRun) {
-      await api('POST', `/api/runs/${state.activeRun.id}/cancel`);
+      await api('POST', `/api/rooms/main/runs/${state.activeRun.id}/cancel`);
       return;
     }
     const text = $('input').value.trim();
     if (!text) return;
     const mode = document.querySelector('input[name=mode]:checked').value;
-    const { run } = await api('POST', '/api/messages', { text, mode });
+    const { run } = await api('POST', '/api/rooms/main/messages', { text, mode });
     if (!state.endedRuns.has(run.id)) state.activeRun = run;
     $('input').value = '';
     renderComposer();
@@ -228,16 +228,16 @@ function staffRow(p) {
     try {
       if (action === 'save') {
         const body = { name: value('name').value, provider: value('provider').value, modelId: value('modelId').value, role: value('role').value, enabled: value('enabled').checked };
-        await (isNew ? api('POST', '/api/participants', body) : api('PUT', `/api/participants/${p.id}`, body));
+        await (isNew ? api('POST', '/api/rooms/main/participants', body) : api('PUT', `/api/rooms/main/participants/${p.id}`, body));
         await refreshParticipants();
         if (isNew) renderSettings(); else { msg.textContent = '저장됨'; row.dataset.saved = '1'; }
       } else if (action === 'lead') {
-        await api('POST', `/api/participants/${p.id}/lead`);
+        await api('POST', `/api/rooms/main/participants/${p.id}/lead`);
         await refreshParticipants();
         renderSettings();
       } else if (action === 'delete') {
         if (!confirm(`${p.name} 직원을 삭제할까요?`)) return;
-        await api('DELETE', `/api/participants/${p.id}`);
+        await api('DELETE', `/api/rooms/main/participants/${p.id}`);
         await refreshParticipants();
         renderSettings();
       }

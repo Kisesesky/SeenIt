@@ -2,18 +2,20 @@ import type http from 'node:http';
 import type { Adapters } from '../adapters/registry.js';
 import { PROVIDERS } from '../adapters/registry.js';
 import type { Store } from '../db.js';
-import type { EventHub } from '../events.js';
-import { runBroadcast } from '../orchestrator/broadcast.js';
-import { delegationAvailability, runDelegate } from '../orchestrator/delegate.js';
+import { GLOBAL, publishRoomActivity, type EventHub } from '../events.js';
+import { delegationAvailability } from '../orchestrator/delegate.js';
 import { RunBusyError, type RunManager } from '../orchestrator/runManager.js';
-import type { Participant, ProviderId } from '../types.js';
+import { DelegationUnavailableError, startRoomRun } from '../orchestrator/startRun.js';
+import { ROOM_TEMPLATES, createRoomFromTemplate, type RoomTemplateId } from '../rooms.js';
+import type { Participant, ProviderId, Room } from '../types.js';
 import { MAX_TEXT, registerExternal } from './external.js';
-import { HttpError, Router } from './router.js';
+import { HttpError, MESSAGE_BODY_LIMIT, Router, type Req } from './router.js';
 import { serveStatic } from './static.js';
 
-export const ROOM = 'main';
+const ROOM_NAME_MAX = 40;
+const INSTRUCTIONS_MAX = 4000;
 
-export type AppDeps = { store: Store; hub: EventHub; runs: RunManager; adapters: Adapters; publicDir: string | null; baseUrl: () => string };
+export type AppDeps = { store: Store; hub: EventHub; runs: RunManager; adapters: Adapters; publicDir: string | null; baseUrl: () => string; externalUrl: () => string | null };
 
 /**
  * 다른 웹사이트가 이 로컬 서버를 조작하지 못하게 막는다.
@@ -36,85 +38,178 @@ export function localOnlyGuard(baseUrl: () => string) {
 }
 
 const isProvider = (v: unknown): v is ProviderId => typeof v === 'string' && v in PROVIDERS;
+const isTemplate = (v: unknown): v is RoomTemplateId => typeof v === 'string' && Object.hasOwn(ROOM_TEMPLATES, v);
+
+/** 초대 토큰은 방 응답에 싣지 않는다 */
+const publicRoom = ({ inviteToken: _token, ...room }: Room) => room;
 
 export function createApp(deps: AppDeps): http.RequestListener {
   const { store, hub, runs, adapters } = deps;
   const router = new Router();
   const publicParticipant = (p: Participant) => ({ ...p, available: p.kind !== 'model' || Boolean(p.provider && adapters[p.provider]) });
-  const delegation = () => {
-    const d = delegationAvailability(store, adapters, ROOM);
+  const roomFrom = (req: Req): Room => {
+    const room = store.getRoom(req.params.roomId);
+    if (!room) throw new HttpError(404, '방을 찾을 수 없습니다');
+    return room;
+  };
+  const delegation = (roomId: string) => {
+    const d = delegationAvailability(store, adapters, roomId);
     return d.ok ? { ok: true } : { ok: false, reason: d.reason };
   };
-  const changed = () => hub.publish(ROOM, { type: 'participants.updated' });
-  const mustGet = (id: string) => {
+  const inviteUrlOf = (token: string) => {
+    const external = deps.externalUrl();
+    return external ? `${external}/invite/${token}` : null;
+  };
+  const mustGet = (roomId: string, id: string) => {
     const p = store.getParticipant(id);
-    if (!p || p.roomId !== ROOM) throw new HttpError(404, '직원을 찾을 수 없습니다');
+    if (!p || p.roomId !== roomId) throw new HttpError(404, '직원을 찾을 수 없습니다');
     return p;
   };
+  const roomName = (v: unknown) => {
+    const name = typeof v === 'string' ? v.trim() : '';
+    if (!name || name.length > ROOM_NAME_MAX) throw new HttpError(400, `방 이름은 1~${ROOM_NAME_MAX}자여야 합니다`);
+    return name;
+  };
 
-  router.on('GET', '/api/state', () => ({
-    participants: store.listParticipants(ROOM).map(publicParticipant),
-    messages: store.listMessages(ROOM, { limit: 200 }),
-    activeRun: store.getActiveRun(ROOM),
-    workStates: runs.workStates(ROOM),
-    inviteUrl: `${deps.baseUrl()}/invite/${store.ensureRoom(ROOM).inviteToken}`,
-    delegation: delegation(),
-  }));
+  // ---------- 방 ----------
+  router.on('GET', '/api/rooms', () =>
+    store.listRooms().map((r) => ({
+      ...publicRoom(r),
+      running: store.getActiveRun(r.id) !== null,
+      lastSeq: store.listMessages(r.id, { limit: 1 }).at(-1)?.seq ?? 0,
+    })));
+
+  router.on('POST', '/api/rooms', async (req) => {
+    const { name, template } = await req.body();
+    const clean = roomName(name);
+    if (!isTemplate(template)) throw new HttpError(400, '방 틀이 올바르지 않습니다');
+    const room = createRoomFromTemplate(store, template, clean);
+    hub.publish(GLOBAL, { type: 'rooms.updated' });
+    return publicRoom(room);
+  });
+
+  router.on('PUT', '/api/rooms/:roomId', async (req) => {
+    const room = roomFrom(req);
+    const b = await req.body();
+    const patch: Parameters<Store['updateRoom']>[1] = {};
+    if (b.name !== undefined) patch.name = roomName(b.name);
+    if (b.instructions !== undefined) {
+      const text = typeof b.instructions === 'string' ? b.instructions.trim() : '';
+      if (text.length > INSTRUCTIONS_MAX) throw new HttpError(400, `지시문은 ${INSTRUCTIONS_MAX}자까지 쓸 수 있습니다`);
+      patch.instructions = text;
+    }
+    if (b.autoReply !== undefined) patch.autoReply = Boolean(b.autoReply);
+    const saved = store.updateRoom(room.id, patch);
+    hub.publish(GLOBAL, { type: 'rooms.updated' });
+    return publicRoom(saved);
+  });
+
+  router.on('DELETE', '/api/rooms/:roomId', async (req) => {
+    const room = roomFrom(req);
+    if (store.listRooms().length <= 1) throw new HttpError(400, '마지막 방은 지울 수 없습니다');
+    const active = store.getActiveRun(room.id);
+    if (active) {
+      runs.cancel(active.id);
+      await runs.wait(active.id);
+    }
+    store.deleteRoom(room.id);
+    hub.publish(GLOBAL, { type: 'rooms.updated' });
+  });
+
+  router.on('POST', '/api/rooms/:roomId/invite/rotate', (req) => {
+    const room = roomFrom(req);
+    const inviteToken = store.rotateInvite(room.id);
+    return { inviteToken, inviteUrl: inviteUrlOf(inviteToken) };
+  });
+
+  router.on('DELETE', '/api/rooms/:roomId/agents/:participantId', (req) => {
+    const room = roomFrom(req);
+    const p = store.getParticipant(req.params.participantId);
+    if (!p || p.roomId !== room.id || p.kind !== 'external') throw new HttpError(404, '외부 비서를 찾을 수 없습니다');
+    store.removeExternalAgent(p.id);
+    store.rotateInvite(room.id); // 내보낸 비서가 같은 초대 주소로 다시 들어오지 못하게
+    hub.publish(room.id, { type: 'participants.updated' });
+  });
+
+  router.on('GET', '/api/rooms/:roomId/state', (req) => {
+    const room = roomFrom(req);
+    return {
+      room: publicRoom(room),
+      participants: store.listParticipants(room.id).map(publicParticipant),
+      messages: store.listMessages(room.id, { limit: 200 }),
+      activeRun: store.getActiveRun(room.id),
+      workStates: runs.workStates(room.id),
+      inviteUrl: inviteUrlOf(room.inviteToken),
+      externalUrl: deps.externalUrl(),
+      delegation: delegation(room.id),
+    };
+  });
 
   router.on('GET', '/api/providers', () =>
     (Object.entries(PROVIDERS) as [ProviderId, (typeof PROVIDERS)[ProviderId]][]).map(([id, p]) => ({ id, label: p.label, available: Boolean(adapters[id]) })));
 
-  router.on('GET', '/api/events', (_req, res) => {
+  router.on('GET', '/api/events', (req, res) => {
+    const roomId = req.query.get('room');
+    if (!roomId || !store.getRoom(roomId)) throw new HttpError(404, '방을 찾을 수 없습니다');
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive' });
     res.write(': connected\n\n');
-    const off = hub.subscribe(ROOM, (e) => res.write(`data: ${JSON.stringify(e)}\n\n`));
+    const send = (e: unknown) => res.write(`data: ${JSON.stringify(e)}\n\n`);
+    const offRoom = hub.subscribe(roomId, send);
+    const offGlobal = hub.subscribe(GLOBAL, send);
     const ping = setInterval(() => res.write(': ping\n\n'), 15_000);
-    res.on('close', () => { off(); clearInterval(ping); });
+    res.on('close', () => { offRoom(); offGlobal(); clearInterval(ping); });
   });
 
-  router.on('POST', '/api/messages', async (req) => {
-    const { text, mode } = await req.body();
+  // ---------- 메시지·작업 ----------
+  router.on('POST', '/api/rooms/:roomId/messages', async (req) => {
+    const room = roomFrom(req);
+    const { text, mode } = await req.body({ limit: MESSAGE_BODY_LIMIT });
     const clean = typeof text === 'string' ? text.trim() : '';
     if (!clean) throw new HttpError(400, '메시지를 입력하세요');
     if (clean.length > MAX_TEXT) throw new HttpError(400, `메시지는 ${MAX_TEXT}자까지 쓸 수 있습니다`);
     if (mode !== 'broadcast' && mode !== 'delegate') throw new HttpError(400, '모드가 올바르지 않습니다');
-    if (store.getActiveRun(ROOM)) throw new HttpError(409, '이미 작업 중입니다');
+    if (store.getActiveRun(room.id)) throw new HttpError(409, '이미 작업 중입니다');
     if (mode === 'delegate') {
-      const d = delegationAvailability(store, adapters, ROOM);
+      const d = delegationAvailability(store, adapters, room.id);
       if (!d.ok) throw new HttpError(400, d.reason);
     }
-    const user = store.listParticipants(ROOM).find((p) => p.kind === 'user')!;
-    const message = store.addMessage({ roomId: ROOM, authorId: user.id, kind: 'chat', text: clean });
-    hub.publish(ROOM, { type: 'message.created', message });
+    const user = store.listParticipants(room.id).find((p) => p.kind === 'user')!;
+    const message = store.addMessage({ roomId: room.id, authorId: user.id, kind: 'chat', text: clean });
+    hub.publish(room.id, { type: 'message.created', message });
+    publishRoomActivity(store, hub, room.id);
     try {
-      const orchestrator = { store, hub, adapters };
-      const run = runs.start(ROOM, mode, (ctx) => (mode === 'broadcast' ? runBroadcast(orchestrator, ctx, ROOM) : runDelegate(orchestrator, ctx, ROOM)));
-      return { run };
+      return { run: startRoomRun({ store, hub, adapters, runs }, room.id, mode) };
     } catch (err) {
       if (err instanceof RunBusyError) throw new HttpError(409, err.message);
+      if (err instanceof DelegationUnavailableError) throw new HttpError(400, err.message);
       throw err;
     }
   });
 
-  router.on('POST', '/api/runs/:id/cancel', (req) => {
-    if (!runs.cancel(req.params.id)) throw new HttpError(404, '진행 중인 작업이 없습니다');
+  router.on('POST', '/api/rooms/:roomId/runs/:id/cancel', (req) => {
+    const room = roomFrom(req);
+    const run = store.getRun(req.params.id);
+    if (!run || run.roomId !== room.id || !runs.cancel(run.id)) throw new HttpError(404, '진행 중인 작업이 없습니다');
   });
 
-  router.on('POST', '/api/participants', async (req) => {
+  // ---------- 직원 ----------
+  router.on('POST', '/api/rooms/:roomId/participants', async (req) => {
+    const room = roomFrom(req);
     const b = await req.body();
     const name = typeof b.name === 'string' ? b.name.trim().slice(0, 40) : '';
     if (!name) throw new HttpError(400, '이름이 필요합니다');
     if (!isProvider(b.provider)) throw new HttpError(400, '공급자가 올바르지 않습니다');
     const modelId = typeof b.modelId === 'string' ? b.modelId.trim() : '';
     if (!modelId) throw new HttpError(400, '모델 ID가 필요합니다');
-    const maxOrder = Math.max(0, ...store.listParticipants(ROOM).map((p) => p.sortOrder));
-    const p = store.upsertParticipant({ roomId: ROOM, kind: 'model', name, provider: b.provider, modelId, role: typeof b.role === 'string' ? b.role.trim() : '', enabled: b.enabled !== false, isLead: false, sortOrder: maxOrder + 1 });
-    changed();
+    const maxOrder = Math.max(0, ...store.listParticipants(room.id).map((p) => p.sortOrder));
+    const p = store.upsertParticipant({ roomId: room.id, kind: 'model', name, provider: b.provider, modelId, role: typeof b.role === 'string' ? b.role.trim() : '', enabled: b.enabled !== false, isLead: false, sortOrder: maxOrder + 1 });
+    hub.publish(room.id, { type: 'participants.updated' });
     return publicParticipant(p);
   });
 
-  router.on('PUT', '/api/participants/:id', async (req) => {
-    const p = mustGet(req.params.id);
+  router.on('PUT', '/api/rooms/:roomId/participants/:id', async (req) => {
+    const room = roomFrom(req);
+    const p = mustGet(room.id, req.params.id);
     const b = await req.body();
     const next = { ...p };
     if (b.name !== undefined) { const n = String(b.name).trim().slice(0, 40); if (!n) throw new HttpError(400, '이름이 필요합니다'); next.name = n; }
@@ -125,26 +220,29 @@ export function createApp(deps: AppDeps): http.RequestListener {
       if (b.modelId !== undefined) { const m = String(b.modelId).trim(); if (!m) throw new HttpError(400, '모델 ID가 필요합니다'); next.modelId = m; }
     }
     const saved = store.upsertParticipant(next);
-    changed();
+    hub.publish(room.id, { type: 'participants.updated' });
     return publicParticipant(saved);
   });
 
-  router.on('DELETE', '/api/participants/:id', (req) => {
-    const p = mustGet(req.params.id);
+  router.on('DELETE', '/api/rooms/:roomId/participants/:id', (req) => {
+    const room = roomFrom(req);
+    const p = mustGet(room.id, req.params.id);
     if (p.kind === 'user') throw new HttpError(400, '사용자는 삭제할 수 없습니다');
     store.deleteParticipant(p.id);
-    changed();
+    hub.publish(room.id, { type: 'participants.updated' });
   });
 
-  router.on('POST', '/api/participants/:id/lead', (req) => {
-    const p = mustGet(req.params.id);
+  router.on('POST', '/api/rooms/:roomId/participants/:id/lead', (req) => {
+    const room = roomFrom(req);
+    const p = mustGet(room.id, req.params.id);
     if (p.kind !== 'model') throw new HttpError(400, 'AI 직원만 팀장이 될 수 있습니다');
-    store.setLead(ROOM, p.id);
-    changed();
+    store.setLead(room.id, p.id);
+    hub.publish(room.id, { type: 'participants.updated' });
   });
 
   router.on('GET', '/api/health', () => ({ app: 'seenit' }));
 
+  // 같은 컴퓨터의 비서·curl 시험용 (요청 수 제한 없음)
   registerExternal(router, { store, hub, baseUrl: deps.baseUrl });
   return router.listener(serveStatic(deps.publicDir), localOnlyGuard(deps.baseUrl));
 }

@@ -1,8 +1,8 @@
 import type { Store } from '../db.js';
-import type { EventHub } from '../events.js';
-import { HttpError, type Router, type Req } from './router.js';
+import { publishRoomActivity, type EventHub } from '../events.js';
+import { HttpError, MESSAGE_BODY_LIMIT, type Router, type Req } from './router.js';
 
-export const MAX_TEXT = 8000;
+export const MAX_TEXT = 100_000;
 
 export function inviteMarkdown(baseUrl: string, inviteToken: string): string {
   return `# SeenIt 채팅방 초대
@@ -76,11 +76,12 @@ export function registerExternal(router: Router, deps: { store: Store; hub: Even
 
   router.on('POST', '/api/agent/messages', async (req) => {
     const agent = agentFrom(store, req);
-    const { text } = await req.body();
+    const { text } = await req.body({ limit: MESSAGE_BODY_LIMIT });
     const clean = typeof text === 'string' ? text.trim() : '';
     if (!clean || clean.length > MAX_TEXT) throw new HttpError(400, `메시지는 1~${MAX_TEXT}자여야 합니다`);
     const message = store.addMessage({ roomId: agent.roomId, authorId: agent.id, kind: 'chat', text: clean });
     hub.publish(agent.roomId, { type: 'message.created', message });
+    publishRoomActivity(store, hub, agent.roomId);
     return { seq: message.seq };
   });
 }
