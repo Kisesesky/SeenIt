@@ -3,7 +3,7 @@ import type { ChatTurn } from '../adapters/types.js';
 import type { Store } from '../db.js';
 import type { Participant } from '../types.js';
 import { activeStaff, participantNames, postMessage, streamInto, type OrchestratorDeps, type StreamResult } from './broadcast.js';
-import { buildRoomTurns, staffSystemPrompt } from './context.js';
+import { buildRoomTurns, staffSystemPrompt, HISTORY_WINDOW } from './context.js';
 import type { RunContext } from './runManager.js';
 
 export type Assignment = { participantId: string; task: string };
@@ -68,9 +68,11 @@ export async function runDelegate(deps: OrchestratorDeps, ctx: RunContext, roomI
   const { lead, staff } = availability;
   const roster = store.listParticipants(roomId);
   const names = participantNames(store, roomId);
-  const history = store.listMessages(roomId);
-  const request = [...history].reverse().find((m) => m.kind === 'chat' && store.getParticipant(m.authorId)?.kind === 'user')?.text ?? '';
-  const system = staffSystemPrompt(lead, roster);
+  const history = store.listMessages(roomId, { limit: HISTORY_WINDOW });
+  const userIds = new Set(roster.filter((p) => p.kind === 'user').map((p) => p.id));
+  const request = [...history].reverse().find((m) => m.kind === 'chat' && userIds.has(m.authorId))?.text ?? '';
+  const instructions = store.getRoom(roomId)?.instructions ?? '';
+  const system = staffSystemPrompt(lead, roster, instructions);
   const baseTurns = buildRoomTurns(history, lead.id, names);
   const leadAdapter = adapters[lead.provider!]!;
 
@@ -109,7 +111,7 @@ export async function runDelegate(deps: OrchestratorDeps, ctx: RunContext, roomI
     assignments.map(async (a) => {
       const who = byId.get(a.participantId)!;
       const result = await streamInto(deps, ctx, who, {
-        system: staffSystemPrompt(who, roster),
+        system: staffSystemPrompt(who, roster, instructions),
         turns: [{ role: 'user', content: `원래 요청:\n${request}\n\n당신이 맡은 일:\n${a.task}` }],
       });
       return { who, task: a.task, result };

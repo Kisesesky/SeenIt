@@ -72,3 +72,29 @@ test('no active staff → system message', async () => {
   const sys = s.answers().find((m) => m.kind === 'system')!;
   expect(sys.text).toBe('사용할 수 있는 AI가 없습니다. .env에 API 키를 넣어주세요.');
 });
+
+test('an answer that finished just before cancel is kept as a full answer', async () => {
+  let runId = '';
+  const s = setup({
+    'claude-opus-5-5': async (req) => { req.onDelta('다 했음'); await new Promise((r) => setTimeout(r, 5)); s.runs.cancel(runId); return '다 했음'; },
+    'gpt-5.6-sol': { hang: ['반'] }, 'gpt-5.5': { hang: ['반'] },
+  });
+  const r = s.runs.start('main', 'broadcast', (ctx) => runBroadcast(s, ctx, 'main'));
+  runId = r.id;
+  await s.runs.wait(r.id);
+  const claude = s.answers().find((m) => m.authorId === s.byName('클로드').id)!;
+  expect(claude.text).toBe('다 했음');
+});
+
+test('only recent history is read from the store', async () => {
+  const s = setup({ 'claude-opus-5-5': { reply: ['a'] }, 'gpt-5.6-sol': { reply: ['b'] }, 'gpt-5.5': { reply: ['c'] } });
+  const user = s.store.listParticipants('main').find((p) => p.kind === 'user')!;
+  for (let i = 0; i < 300; i++) s.store.addMessage({ roomId: 'main', authorId: user.id, kind: 'chat', text: `옛말 ${i}` });
+  const seen: Array<number | undefined> = [];
+  const orig = s.store.listMessages.bind(s.store);
+  s.store.listMessages = (roomId, opts = {}) => { seen.push(opts.limit); return orig(roomId, opts); };
+  const r = s.runs.start('main', 'broadcast', (ctx) => runBroadcast(s, ctx, 'main'));
+  await s.runs.wait(r.id);
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.every((l) => l !== undefined && l <= 200)).toBe(true);
+});

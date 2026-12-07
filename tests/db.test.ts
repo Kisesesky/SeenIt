@@ -2,6 +2,7 @@ import { test, expect } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { openStore } from '../src/server/db.js';
 
 function fresh() { const s = openStore(':memory:'); s.ensureRoom('main'); return s; }
@@ -104,4 +105,72 @@ test('data survives reopening the same file', () => {
   const b = openStore(file);
   expect(b.listMessages('main').map((m) => m.text)).toEqual(['남아라']);
   b.close();
+});
+
+test('phase-1 database is migrated: main room becomes 일반 and keeps its messages', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'seenit-mig-')), 'seenit.db');
+  // 1단계 스키마 그대로 만든다
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE rooms (room_id TEXT PRIMARY KEY, invite_token TEXT NOT NULL UNIQUE);
+    CREATE TABLE participants (id TEXT PRIMARY KEY, room_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, provider TEXT, model_id TEXT, role TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, is_lead INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE messages (id TEXT PRIMARY KEY, room_id TEXT NOT NULL, seq INTEGER NOT NULL, author_id TEXT NOT NULL, run_id TEXT, kind TEXT NOT NULL, text TEXT NOT NULL, done INTEGER NOT NULL, created_at INTEGER NOT NULL, UNIQUE(room_id, seq));
+    INSERT INTO rooms VALUES ('main', 'tok1');
+    INSERT INTO participants VALUES ('u1','main','user','나',NULL,NULL,'사용자',1,0,0);
+    INSERT INTO messages VALUES ('m1','main',1,'u1',NULL,'chat','옛 대화',1,1);`);
+  old.close();
+  const store = openStore(file);
+  const room = store.getRoom('main')!;
+  expect(room).toMatchObject({ name: '일반', instructions: '', autoReply: false, lastMode: 'broadcast', inviteToken: 'tok1' });
+  expect(store.listMessages('main').map((m) => m.text)).toEqual(['옛 대화']);
+  expect(store.listParticipants('main')[0].left).toBe(false);
+  store.close();
+  expect(() => openStore(file).close()).not.toThrow(); // 두 번 열어도 옮기기가 다시 깨지지 않는다
+});
+
+test('rooms: create, list, update, rotate invite', () => {
+  const store = openStore(':memory:');
+  const a = store.createRoom({ name: '회의록', instructions: '짧게', autoReply: true });
+  expect(store.listRooms().map((r) => r.name)).toEqual(['회의록']);
+  expect(store.listParticipants(a.id).map((p) => p.kind)).toEqual(['user']);
+  expect(store.updateRoom(a.id, { name: '회의', lastMode: 'delegate' })).toMatchObject({ name: '회의', lastMode: 'delegate', instructions: '짧게' });
+  const old = a.inviteToken; const fresh = store.rotateInvite(a.id);
+  expect(fresh).not.toBe(old);
+  expect(store.getRoomByInviteToken(old)).toBeNull();
+  expect(store.getRoomByInviteToken(fresh)).toEqual({ roomId: a.id });
+});
+
+test('deleteRoom removes everything of that room and refuses the last room', () => {
+  const store = openStore(':memory:');
+  const a = store.createRoom({ name: 'A', instructions: '', autoReply: false });
+  const b = store.createRoom({ name: 'B', instructions: '', autoReply: false });
+  const { token } = store.addExternalAgent(a.id, '하크');
+  store.addMessage({ roomId: a.id, authorId: 'x', kind: 'chat', text: 'hi' });
+  store.createRun(a.id, 'broadcast');
+  store.deleteRoom(a.id);
+  expect(store.getRoom(a.id)).toBeNull();
+  expect(store.listMessages(a.id)).toEqual([]);
+  expect(store.listParticipants(a.id)).toEqual([]);
+  expect(store.getAgentByToken(token)).toBeNull();
+  expect(() => store.deleteRoom(b.id)).toThrow('마지막 방은 지울 수 없습니다');
+});
+
+test('external agent: rejoin by name reissues token, removed agent is not found', () => {
+  const store = openStore(':memory:');
+  const r = store.createRoom({ name: 'A', instructions: '', autoReply: false });
+  const { participant, token } = store.addExternalAgent(r.id, '하크');
+  expect(store.findExternalByName(r.id, '하크')!.id).toBe(participant.id);
+  const t2 = store.reissueAgentToken(participant.id);
+  expect(store.getAgentByToken(token)).toBeNull();
+  expect(store.getAgentByToken(t2)!.id).toBe(participant.id);
+  store.removeExternalAgent(participant.id);
+  expect(store.getAgentByToken(t2)).toBeNull();
+  expect(store.findExternalByName(r.id, '하크')).toBeNull();
+  expect(store.getParticipant(participant.id)).toMatchObject({ left: true, enabled: false });
+});
+
+test('settings round-trip', () => {
+  const store = openStore(':memory:');
+  expect(store.getSetting('tunnel.enabled')).toBeNull();
+  store.setSetting('tunnel.enabled', '1');
+  expect(store.getSetting('tunnel.enabled')).toBe('1');
 });

@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { buildRoomTurns, staffSystemPrompt, CONTEXT_LIMIT } from '../src/server/orchestrator/context.js';
+import { buildRoomTurns, staffSystemPrompt, CONTEXT_LIMIT, CONTEXT_CHAR_BUDGET } from '../src/server/orchestrator/context.js';
 import { msg, person } from './helpers/factory.js';
 
 const names = new Map([['u', '나'], ['me', '클로드'], ['g', 'GPT'], ['x', '부이2']]);
@@ -46,7 +46,7 @@ test('external participant messages are included as user turns', () => {
 
 test('staffSystemPrompt names self, role and colleagues', () => {
   const me = person({ id: 'me', name: '클로드', role: '팀장' });
-  const p = staffSystemPrompt(me, [me, person({ id: 'g', name: 'GPT', role: '기획' })]);
+  const p = staffSystemPrompt(me, [me, person({ id: 'g', name: 'GPT', role: '기획' })], '');
   expect(p).toContain('당신은 클로드');
   expect(p).toContain('팀장');
   expect(p).toContain('GPT: 기획');
@@ -56,4 +56,28 @@ test('staffSystemPrompt names self, role and colleagues', () => {
 test('empty messages are skipped', () => {
   const turns = buildRoomTurns([msg({ authorId: 'u', text: '질문' }), msg({ authorId: 'me', text: '' }), msg({ authorId: 'g', text: '답' })], 'me', names);
   expect(turns).toEqual([{ role: 'user', content: '[나] 질문\n\n[GPT] 답' }]);
+});
+
+test('room instructions come first in the system prompt', () => {
+  const me = person({ id: 'me', name: '클로드', role: '팀장' });
+  const roster = [me, person({ id: 'g', name: 'GPT', role: '기획' })];
+  expect(staffSystemPrompt(me, roster, '짧게 정리한다.').startsWith('이 방이 하는 일:\n짧게 정리한다.')).toBe(true);
+  expect(staffSystemPrompt(me, roster, '')).not.toContain('이 방이 하는 일');
+});
+
+test('context keeps the newest message whole and fits older ones into the char budget', () => {
+  expect(CONTEXT_CHAR_BUDGET).toBe(60000);
+  const msgs = [msg({ authorId: 'u', text: 'a'.repeat(50_000) }), msg({ authorId: 'u', text: 'b'.repeat(30_000) }), msg({ authorId: 'u', text: 'c'.repeat(70_000) })];
+  const all = buildRoomTurns(msgs, 'me', names).map((t) => t.content).join('');
+  expect(all).toContain('c'.repeat(70_000));
+  expect(all).not.toContain('b'.repeat(30_000));
+  expect(all.length).toBeLessThan(70_000 + 2_000);
+});
+
+test('an older message that partly fits is cut with a marker', () => {
+  const msgs = [msg({ authorId: 'u', text: 'a'.repeat(20_000) }), msg({ authorId: 'u', text: 'b'.repeat(50_000) })];
+  const all = buildRoomTurns(msgs, 'me', names).map((t) => t.content).join('');
+  expect(all).toContain('(… 이하 생략)');
+  expect(all).toContain('b'.repeat(50_000));
+  expect(all).not.toContain('a'.repeat(20_000));
 });

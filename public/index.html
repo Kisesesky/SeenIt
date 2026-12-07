@@ -17,7 +17,17 @@
       </div>
     </header>
 
+    <nav id="rooms" class="rooms" aria-label="방 목록">
+      <h2>방</h2>
+      <ul id="room-items"></ul>
+      <button type="button" id="new-room-open" data-testid="new-room-open" class="ghost">+ 새 방</button>
+    </nav>
+
     <main class="chat">
+      <header class="room-head" data-testid="room-head">
+        <h2 id="room-title" data-testid="room-title"></h2>
+        <p id="room-purpose" data-testid="room-purpose"></p>
+      </header>
       <ol class="messages" id="messages" aria-live="polite"></ol>
       <form class="composer" id="composer" data-testid="composer">
         <fieldset class="modes" id="modes">
@@ -40,6 +50,19 @@
     </aside>
   </div>
 
+  <dialog id="new-room" class="settings new-room">
+    <form id="new-room-form" data-testid="new-room-form">
+      <h2>새 방 만들기</h2>
+      <label class="field">틀<select id="new-room-template" data-testid="new-room-template"></select></label>
+      <label class="field">이름<input id="new-room-name" data-testid="new-room-name" maxlength="40" required></label>
+      <div class="error" id="new-room-error" role="alert"></div>
+      <div class="row-actions">
+        <button type="button" id="new-room-cancel" class="ghost">취소</button>
+        <button type="submit" data-testid="new-room-create">만들기</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="settings" class="settings">
     <form method="dialog" class="settings-head">
       <h2>직원 설정</h2>
@@ -59,6 +82,7 @@
     <div class="row"><input id="invite-url" readonly><button type="button" id="copy-invite">복사</button></div>
   </dialog>
 
+  <script src="/rooms.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

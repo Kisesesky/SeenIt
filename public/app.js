@@ -1,5 +1,6 @@
 // SeenIt — 브라우저 쪽. 모든 텍스트는 textContent 로만 넣는다 (HTML 주입 방지).
 const state = {
+  roomId: null,
   participants: [],
   messages: new Map(), // id → message
   activeRun: null,
@@ -36,21 +37,29 @@ async function api(method, path, body) {
 
 // ---------- 상태 불러오기 / 실시간 ----------
 let loadSeq = 0;
+let partSeq = 0; // 직원 목록 새로고침 순서 — 늦게 도착한 오래된 응답은 버린다
 async function loadState() {
   const mine = ++loadSeq;
-  const s = await api('GET', '/api/state');
-  if (mine !== loadSeq) return; // 더 나중에 시작한 불러오기가 있으면 이 (오래된) 결과는 버린다
+  ++partSeq;
+  const roomId = state.roomId;
+  const s = await api('GET', `/api/rooms/${roomId}/state`);
+  if (mine !== loadSeq || roomId !== state.roomId) return; // 더 나중에 시작한 불러오기가 있으면 이 (오래된) 결과는 버린다
   state.participants = s.participants;
   state.messages = new Map(s.messages.map((m) => [m.id, m]));
   state.activeRun = s.activeRun;
   state.work = new Map(s.workStates.map((w) => [w.participantId, w]));
   state.delegation = s.delegation;
   state.inviteUrl = s.inviteUrl;
+  markSeen(roomId, Math.max(0, ...s.messages.map((m) => m.seq)));
   renderAll();
+  renderRooms();
 }
 
 async function refreshParticipants() {
-  const s = await api('GET', '/api/state');
+  const mine = ++partSeq;
+  const roomId = state.roomId;
+  const s = await api('GET', `/api/rooms/${roomId}/state`);
+  if (mine !== partSeq || roomId !== state.roomId) return;
   state.participants = s.participants;
   state.delegation = s.delegation;
   renderTeam();
@@ -59,22 +68,75 @@ async function refreshParticipants() {
 }
 
 // 실시간 연결이 열린 뒤에 전체 상태를 다시 읽는다: 연결 전에 일어난 일(예: 작업 종료)을 놓치지 않기 위해.
+// 연결은 고른 방 하나에 붙고, 방을 바꾸면 닫고 다시 연다. (전체 알림은 어느 연결로든 온다)
+let events = null;
+let retryTimer = null;
 function connect() {
-  const es = new EventSource('/api/events');
+  clearTimeout(retryTimer);
+  if (events) events.close();
+  const roomId = state.roomId;
+  const es = new EventSource(`/api/events?room=${encodeURIComponent(roomId)}`);
+  events = es;
   es.onopen = () => {
     $('conn').textContent = '';
     loadState().catch((err) => { $('conn').textContent = `불러오지 못했습니다: ${err.message}`; });
+    refreshRooms();
   };
   es.onmessage = (ev) => handleEvent(JSON.parse(ev.data));
   es.onerror = () => {
     es.close();
+    if (events !== es) return; // 이미 다른 방으로 옮겼다
     $('conn').textContent = '연결이 끊겼습니다. 다시 연결하는 중…';
-    setTimeout(connect, 3000);
+    retryTimer = setTimeout(connect, 3000);
   };
 }
 
+// ---------- 방 목록 / 방 바꾸기 ----------
+function renderRooms() {
+  renderRoomList(state.roomId);
+  renderRoomHeader(state.roomId);
+}
+
+async function refreshRooms() {
+  await fetchRooms();
+  if (!roomList.rooms.some((r) => r.id === state.roomId)) {
+    // 지금 보던 방이 지워졌으면 첫 방으로 옮긴다
+    if (roomList.rooms[0]) await switchRoom(roomList.rooms[0].id);
+    return;
+  }
+  renderRooms();
+}
+
+async function switchRoom(roomId) {
+  if (roomId === state.roomId && events) return;
+  state.roomId = roomId;
+  localStorage.setItem(ROOM_STORAGE_KEY, roomId);
+  Object.assign(state, { participants: [], messages: new Map(), activeRun: null, work: new Map(), delegation: { ok: true }, inviteUrl: '' });
+  state.endedRuns = new Set();
+  const room = roomList.rooms.find((r) => r.id === roomId);
+  if (room) markSeen(roomId, room.lastSeq);
+  renderAll();
+  renderRooms();
+  connect();
+}
+
+$('room-items').addEventListener('click', (ev) => {
+  const item = ev.target.closest('[data-room-id]');
+  if (item) switchRoom(item.dataset.roomId).catch(() => {});
+});
+
 function handleEvent(e) {
   switch (e.type) {
+    case 'rooms.updated':
+      refreshRooms().catch(() => {});
+      break;
+    case 'room.activity': {
+      const room = roomList.rooms.find((r) => r.id === e.roomId);
+      if (room) { room.running = e.running; room.lastSeq = e.lastSeq; }
+      if (e.roomId === state.roomId) markSeen(e.roomId, e.lastSeq); // 보고 있는 방은 안 읽음이 없다
+      if (room) renderRoomList(state.roomId);
+      break;
+    }
     case 'message.created':
     case 'message.done':
       state.messages.set(e.message.id, e.message);
@@ -97,7 +159,7 @@ function handleEvent(e) {
       renderTeam();
       break;
     case 'participants.updated':
-      refreshParticipants();
+      refreshParticipants().catch((err) => { $('conn').textContent = `직원 목록을 불러오지 못했습니다: ${err.message}`; });
       break;
   }
 }
@@ -169,13 +231,13 @@ $('composer').addEventListener('submit', async (ev) => {
   $('form-error').textContent = '';
   try {
     if (state.activeRun) {
-      await api('POST', `/api/runs/${state.activeRun.id}/cancel`);
+      await api('POST', `/api/rooms/${state.roomId}/runs/${state.activeRun.id}/cancel`);
       return;
     }
     const text = $('input').value.trim();
     if (!text) return;
     const mode = document.querySelector('input[name=mode]:checked').value;
-    const { run } = await api('POST', '/api/messages', { text, mode });
+    const { run } = await api('POST', `/api/rooms/${state.roomId}/messages`, { text, mode });
     if (!state.endedRuns.has(run.id)) state.activeRun = run;
     $('input').value = '';
     renderComposer();
@@ -224,16 +286,16 @@ function staffRow(p) {
     try {
       if (action === 'save') {
         const body = { name: value('name').value, provider: value('provider').value, modelId: value('modelId').value, role: value('role').value, enabled: value('enabled').checked };
-        await (isNew ? api('POST', '/api/participants', body) : api('PUT', `/api/participants/${p.id}`, body));
+        await (isNew ? api('POST', `/api/rooms/${state.roomId}/participants`, body) : api('PUT', `/api/rooms/${state.roomId}/participants/${p.id}`, body));
         await refreshParticipants();
         if (isNew) renderSettings(); else { msg.textContent = '저장됨'; row.dataset.saved = '1'; }
       } else if (action === 'lead') {
-        await api('POST', `/api/participants/${p.id}/lead`);
+        await api('POST', `/api/rooms/${state.roomId}/participants/${p.id}/lead`);
         await refreshParticipants();
         renderSettings();
       } else if (action === 'delete') {
         if (!confirm(`${p.name} 직원을 삭제할까요?`)) return;
-        await api('DELETE', `/api/participants/${p.id}`);
+        await api('DELETE', `/api/rooms/${state.roomId}/participants/${p.id}`);
         await refreshParticipants();
         renderSettings();
       }
@@ -266,5 +328,21 @@ $('copy-invite').addEventListener('click', async () => {
   catch { $('invite-url').select(); }
 });
 
-loadState().catch(() => {}); // 첫 화면을 빨리 그린다
-connect();
+setupNewRoomDialog(async (roomId) => {
+  await fetchRooms();
+  await switchRoom(roomId);
+});
+
+(async function start() {
+  try {
+    const rooms = await fetchRooms();
+    state.roomId = chooseInitialRoom(rooms);
+    if (!state.roomId) { $('conn').textContent = '방이 없습니다.'; return; }
+    localStorage.setItem(ROOM_STORAGE_KEY, state.roomId);
+    renderRooms();
+    loadState().catch(() => {}); // 첫 화면을 빨리 그린다
+    connect();
+  } catch (err) {
+    $('conn').textContent = `불러오지 못했습니다: ${err.message}`;
+  }
+})();

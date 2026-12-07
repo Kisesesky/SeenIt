@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { isSea } from '../config.js';
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };
-export const PUBLIC_FILES = ['index.html', 'app.js', 'styles.css'];
+export const PUBLIC_FILES = ['index.html', 'rooms.js', 'app.js', 'styles.css'];
 
 function readAsset(name: string, publicDir: string | null): Buffer | null {
   if (!PUBLIC_FILES.includes(name)) return null;
