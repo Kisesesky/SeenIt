@@ -14,6 +14,8 @@ export const CLOUDFLARED_ASSETS: Record<PlatformKey, { file: string; sha256: str
   'linux-x64': { file: 'cloudflared-linux-amd64', sha256: '55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef' },
 };
 
+const DOWNLOAD_TIMEOUT_MS = 120_000;
+
 const exeName = (platform: string) => (platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
 
 const isRunnableFile = (p: string) => {
@@ -35,23 +37,28 @@ export function findCloudflared(dataDir: string, env: NodeJS.ProcessEnv = proces
 }
 
 const platformKeyOf = (): string => `${process.platform}-${process.arch}`;
-const isSupported = (key: string): key is PlatformKey => Object.hasOwn(CLOUDFLARED_ASSETS, key);
 
 /** 공식 릴리스에서 받고, SHA-256 이 맞을 때만 제자리에 놓는다 */
-export async function installCloudflared(dataDir: string, opts: { fetch?: typeof fetch; platformKey?: string } = {}): Promise<string> {
+export async function installCloudflared(dataDir: string, opts: { fetch?: typeof fetch; platformKey?: string; assets?: Record<string, { file: string; sha256: string }> } = {}): Promise<string> {
   const key = opts.platformKey ?? platformKeyOf();
-  if (!isSupported(key)) throw new Error('이 컴퓨터에서는 자동 설치를 지원하지 않습니다. cloudflared 를 직접 설치하세요.');
-  const asset = CLOUDFLARED_ASSETS[key];
+  const table: Record<string, { file: string; sha256: string }> = opts.assets ?? CLOUDFLARED_ASSETS;
+  const asset = table[key];
+  if (!asset) throw new Error('이 컴퓨터에서는 자동 설치를 지원하지 않습니다. cloudflared 를 직접 설치하세요.');
   const doFetch = opts.fetch ?? fetch;
   const toolsDir = path.join(dataDir, 'tools');
   fs.mkdirSync(toolsDir, { recursive: true });
-  const target = path.join(toolsDir, exeName(key.startsWith('win32') ? 'win32' : key));
-  const tmp = path.join(toolsDir, `download-${process.pid}-${Date.now()}`);
+  const target = path.join(toolsDir, exeName(key.startsWith('win32') ? 'win32' : 'other'));
+  const tmp = path.join(toolsDir, `download-${crypto.randomUUID()}`);
 
   try {
-    const res = await doFetch(`https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/${asset.file}`);
-    if (!res.ok) throw new Error(`cloudflared 를 받지 못했습니다 (${res.status})`);
-    const bytes = Buffer.from(await res.arrayBuffer());
+    let bytes: Buffer;
+    try {
+      const res = await doFetch(`https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/${asset.file}`, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+      if (!res.ok) throw new Error(`응답 ${res.status}`);
+      bytes = Buffer.from(await res.arrayBuffer());
+    } catch (err) {
+      throw new Error(`Cloudflare 연결 프로그램을 받지 못했습니다: ${(err as Error).message}`);
+    }
     if (crypto.createHash('sha256').update(bytes).digest('hex') !== asset.sha256) throw new Error('받은 파일이 올바르지 않습니다');
     fs.writeFileSync(tmp, bytes);
     if (asset.file.endsWith('.tgz')) {
