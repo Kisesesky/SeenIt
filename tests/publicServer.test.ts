@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { openStore } from '../src/server/db.js';
 import { EventHub } from '../src/server/events.js';
-import { createPublicApp } from '../src/server/http/publicServer.js';
+import { createPublicApp, WindowCounter } from '../src/server/http/publicServer.js';
 
 const KEY = 'sk-very-secret-key-123';
 const servers: http.Server[] = [];
@@ -93,7 +93,31 @@ test('21st join with one invite token in a day → 429, other token and next day
   expect(blocked.status).toBe(429);
   expect(await blocked.json()).toEqual({ error: '요청이 너무 많습니다' });
   // 잘못된 토큰도 값마다 따로 센다 (404이지만 429는 아님)
-  expect((await join('wrong-token', 1, '10.0.2.1')).status).toBe(404);
+  expect((await join('x'.repeat(32), 1, '10.0.2.1')).status).toBe(404);
   b.advance(24 * 3_600_000 + 1000);
   expect((await join(b.inviteToken, 22, '10.0.3.1')).status).toBe(200);
+});
+
+test('malformed or oversized invite token → 404 and nothing is counted', async () => {
+  const b = await bootPublic();
+  const join = (token: unknown) => fetch(b.base + '/api/agent/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ inviteToken: token, name: '비서' }) });
+  for (const t of ['짧음', 'a'.repeat(60_000), 'a'.repeat(31), 'a'.repeat(33), 'a'.repeat(31) + '!', 42, null]) {
+    const r = await join(t);
+    expect(r.status).toBe(404);
+    expect(await r.json()).toEqual({ error: '초대 주소가 올바르지 않습니다' });
+  }
+  // 형식 위반이 한도를 소모하지 않는다: 진짜 토큰은 여전히 20번 들어간다
+  for (let i = 0; i < 20; i++) expect((await fetch(b.base + '/api/agent/join', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': `9.9.9.${i}` }, body: JSON.stringify({ inviteToken: b.inviteToken, name: `n${i}` }) })).status).toBe(200);
+});
+
+test('WindowCounter caps tracked keys: full map of live keys limits new keys, expired ones are pruned', () => {
+  const c = new WindowCounter(1000, 5, 3);
+  expect(c.hit('a', 0)).toBe(true);
+  expect(c.hit('b', 0)).toBe(true);
+  expect(c.hit('c', 0)).toBe(true);
+  expect(c.hit('d', 10)).toBe(false);
+  expect(c.size).toBe(3);
+  expect(c.hit('a', 10)).toBe(true);
+  expect(c.hit('d', 1500)).toBe(true);
+  expect(c.size).toBe(1);
 });

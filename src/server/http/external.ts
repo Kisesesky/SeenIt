@@ -3,6 +3,7 @@ import { publishRoomActivity, type EventHub } from '../events.js';
 import { HttpError, MESSAGE_BODY_LIMIT, type Router, type Req } from './router.js';
 
 export const MAX_TEXT = 100_000;
+export const JOIN_PATH = '/api/agent/join';
 
 export function inviteMarkdown(baseUrl: string, inviteToken: string): string {
   return `# SeenIt 채팅방 초대
@@ -43,7 +44,7 @@ function agentFrom(store: Store, req: Req) {
   return agent;
 }
 
-export function registerExternal(router: Router, deps: { store: Store; hub: EventHub; publicUrl: () => string | null; localUrl: () => string; onAgentMessage?: (roomId: string) => void }): void {
+export function registerExternal(router: Pick<Router, 'on'>, deps: { store: Store; hub: EventHub; publicUrl: () => string | null; localUrl: () => string; onAgentMessage?: (roomId: string) => void }): void {
   const { store, hub } = deps;
   // 외부 주소가 없으면 로컬 주소로 안내한다
   const baseUrl = () => deps.publicUrl() ?? deps.localUrl();
@@ -55,7 +56,7 @@ export function registerExternal(router: Router, deps: { store: Store; hub: Even
     res.end(inviteMarkdown(baseUrl(), req.params.token));
   });
 
-  router.on('POST', '/api/agent/join', async (req) => {
+  router.on('POST', JOIN_PATH, async (req) => {
     const { inviteToken, name } = await req.body();
     const room = typeof inviteToken === 'string' ? store.getRoomByInviteToken(inviteToken) : null;
     if (!room) throw new HttpError(404, '초대 주소가 올바르지 않습니다');
