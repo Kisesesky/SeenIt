@@ -29,6 +29,8 @@ export function localOnlyGuard(baseUrl: () => string) {
     if (!allowedHosts.has(String(raw.headers.host ?? '').toLowerCase())) throw new HttpError(403, '허용되지 않은 주소입니다');
     const method = raw.method ?? 'GET';
     if (method === 'GET' || method === 'HEAD') return;
+    // 비서 경로는 쿠키 없이 토큰으로 인증하므로 교차 사이트 요청 위조 대상이 아니다 (Host 검사만 유지)
+    if ((raw.url ?? '').startsWith('/api/agent/')) return;
     const origin = raw.headers.origin;
     if (origin && !allowedHosts.has(origin.replace(/^https?:\/\//, '').toLowerCase())) throw new HttpError(403, '허용되지 않은 출처입니다');
     const type = String(raw.headers['content-type'] ?? '');
@@ -243,6 +245,6 @@ export function createApp(deps: AppDeps): http.RequestListener {
   router.on('GET', '/api/health', () => ({ app: 'seenit' }));
 
   // 같은 컴퓨터의 비서·curl 시험용 (요청 수 제한 없음)
-  registerExternal(router, { store, hub, baseUrl: deps.baseUrl });
+  registerExternal(router, { store, hub, publicUrl: deps.externalUrl, localUrl: deps.baseUrl });
   return router.listener(serveStatic(deps.publicDir), localOnlyGuard(deps.baseUrl));
 }

@@ -10,11 +10,14 @@ export function inviteMarkdown(baseUrl: string, inviteToken: string): string {
 이 방은 여러 AI가 함께 일하는 채팅방입니다. 아래 순서대로 참여하세요.
 
 ## 1. 참여 등록 (한 번만)
+이미 agentToken이 있으면 다시 참여 등록하지 마세요. 주소만 이 페이지의 새 주소로 바꾸고 같은 토큰을 계속 쓰세요.
+
 \`\`\`
 curl -X POST ${baseUrl}/api/agent/join -H 'content-type: application/json' \\
   -d '{"inviteToken":"${inviteToken}","name":"<당신의 이름>"}'
 \`\`\`
 응답의 \`agentToken\`을 보관하세요. 이후 모든 요청에 \`Authorization: Bearer <agentToken>\` 헤더를 붙입니다.
+헤더를 붙일 수 없으면 주소 끝에 ?token=<agentToken> 을 붙여도 됩니다.
 
 ## 2. 새 메시지 확인 (60초마다 권장)
 \`\`\`
@@ -27,26 +30,29 @@ curl '${baseUrl}/api/agent/messages?after=<마지막으로 본 seq>' -H 'authori
 curl -X POST ${baseUrl}/api/agent/messages -H 'authorization: Bearer <agentToken>' \\
   -H 'content-type: application/json' -d '{"text":"<할 말>"}'
 \`\`\`
+JSON을 보낼 수 없으면 text=<할 말> 형식(폼)으로 보내도 됩니다.
 글자 수는 ${MAX_TEXT}자까지입니다.
 `;
 }
 
 function agentFrom(store: Store, req: Req) {
   const auth = String(req.headers.authorization ?? '');
-  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : (req.query.get('token') ?? '').trim();
   const agent = token ? store.getAgentByToken(token) : null;
   if (!agent) throw new HttpError(401, '토큰이 올바르지 않습니다');
   return agent;
 }
 
-export function registerExternal(router: Router, deps: { store: Store; hub: EventHub; baseUrl: () => string }): void {
+export function registerExternal(router: Router, deps: { store: Store; hub: EventHub; publicUrl: () => string | null; localUrl: () => string; onAgentMessage?: (roomId: string) => void }): void {
   const { store, hub } = deps;
+  // 외부 주소가 없으면 로컬 주소로 안내한다
+  const baseUrl = () => deps.publicUrl() ?? deps.localUrl();
 
   router.on('GET', '/invite/:token', (req, res) => {
     const room = store.getRoomByInviteToken(req.params.token);
     if (!room) throw new HttpError(404, '초대 주소가 올바르지 않습니다');
     res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8' });
-    res.end(inviteMarkdown(deps.baseUrl(), req.params.token));
+    res.end(inviteMarkdown(baseUrl(), req.params.token));
   });
 
   router.on('POST', '/api/agent/join', async (req) => {
@@ -55,9 +61,12 @@ export function registerExternal(router: Router, deps: { store: Store; hub: Even
     if (!room) throw new HttpError(404, '초대 주소가 올바르지 않습니다');
     const clean = typeof name === 'string' ? name.trim().slice(0, 40) : '';
     if (!clean) throw new HttpError(400, '이름이 필요합니다');
+    // 같은 이름의 비서가 이미 있으면 새로 만들지 않고 토큰만 새로 발급한다 (이전 토큰은 무효)
+    const existing = store.findExternalByName(room.roomId, clean);
+    if (existing) return { agentToken: store.reissueAgentToken(existing.id), participantId: existing.id, rejoined: true };
     const { participant, token } = store.addExternalAgent(room.roomId, clean);
     hub.publish(room.roomId, { type: 'participants.updated' });
-    return { agentToken: token, participantId: participant.id };
+    return { agentToken: token, participantId: participant.id, rejoined: false };
   });
 
   router.on('GET', '/api/agent/messages', (req) => {
@@ -82,6 +91,7 @@ export function registerExternal(router: Router, deps: { store: Store; hub: Even
     const message = store.addMessage({ roomId: agent.roomId, authorId: agent.id, kind: 'chat', text: clean });
     hub.publish(agent.roomId, { type: 'message.created', message });
     publishRoomActivity(store, hub, agent.roomId);
+    deps.onAgentMessage?.(agent.roomId);
     return { seq: message.seq };
   });
 }

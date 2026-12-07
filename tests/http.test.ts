@@ -1,4 +1,4 @@
-import { test, expect, afterEach } from 'vitest';
+import { test, expect, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { openStore } from '../src/server/db.js';
@@ -43,7 +43,9 @@ async function boot(scripts: Record<string, Script | Script[]> = {}, adaptersOve
     return buf.split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)) as { type: string; roomId?: string });
   };
   const id = (n: string) => store.listParticipants('main').find((p) => p.name === n)!.id;
-  return { store, runs, api, base, waitIdle, idle, collectEvents, id, fake };
+  // 방의 현재 초대 토큰으로 외부 비서로 들어온다
+  const join = async (roomId: string, name: string) => (await api('POST', '/api/agent/join', { inviteToken: store.getRoom(roomId)!.inviteToken, name })).json;
+  return { store, runs, api, base, join, waitIdle, idle, collectEvents, id, fake };
 }
 const quick = { 'claude-opus-5-5': { reply: ['a'] }, 'gpt-5.6-sol': { reply: ['b'] }, 'gpt-5.5': { reply: ['c'] } };
 
@@ -326,4 +328,65 @@ test('rotate invite changes the token; agent removal needs an external member of
   expect((await b.api('DELETE', `/api/rooms/main/agents/${join.participantId}`)).status).toBe(204);
   expect(b.store.getRoom('main')!.inviteToken).not.toBe(tokenBefore);
   expect((await b.api('GET', '/api/agent/messages?after=0', undefined, auth)).status).toBe(401);
+});
+
+test('agent can use ?token= and form body', async () => {
+  const b = await boot();
+  const { agentToken } = await b.join('main', '부이');
+  const post = await fetch(`${b.base}/api/agent/messages?token=${agentToken}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'text=' + encodeURIComponent('안녕') });
+  expect(post.status).toBe(200);
+  const read = await (await fetch(`${b.base}/api/agent/messages?after=0&token=${agentToken}`)).json();
+  expect(read.messages.at(-1)).toMatchObject({ author: '부이', text: '안녕' });
+});
+test('joining again with the same name keeps one participant and revokes the old token', async () => {
+  const b = await boot();
+  const first = await b.join('main', '하크');
+  const second = await b.join('main', '하크');
+  expect(second).toMatchObject({ participantId: first.participantId, rejoined: true });
+  expect(first.rejoined).toBe(false);
+  expect(b.store.listParticipants('main').filter((p) => p.name === '하크')).toHaveLength(1);
+  expect((await fetch(`${b.base}/api/agent/messages?token=${first.agentToken}`)).status).toBe(401);
+  expect((await fetch(`${b.base}/api/agent/messages?token=${second.agentToken}`)).status).toBe(200);
+});
+test('removed agent: token dead, invite rotated, same name joins as a new participant with the new invite', async () => {
+  const b = await boot();
+  const a = await b.join('main', '하크');
+  const oldInvite = b.store.getRoom('main')!.inviteToken;
+  expect((await b.api('DELETE', `/api/rooms/main/agents/${a.participantId}`)).status).toBe(204);
+  expect((await fetch(`${b.base}/api/agent/messages?token=${a.agentToken}`)).status).toBe(401);
+  expect((await fetch(`${b.base}/invite/${oldInvite}`)).status).toBe(404);
+  const again = await b.join('main', '하크');
+  expect(again.participantId).not.toBe(a.participantId);
+});
+test('invite page tells agents to reuse their token and offers ?token= and form', async () => {
+  const b = await boot();
+  const md = await (await fetch(`${b.base}/invite/${b.store.getRoom('main')!.inviteToken}`)).text();
+  expect(md).toContain('이미 agentToken이 있으면 다시 참여 등록하지 마세요. 주소만 이 페이지의 새 주소로 바꾸고 같은 토큰을 계속 쓰세요.');
+  expect(md).toContain('헤더를 붙일 수 없으면 주소 끝에 ?token=<agentToken> 을 붙여도 됩니다.');
+  expect(md).toContain('JSON을 보낼 수 없으면 text=<할 말> 형식(폼)으로 보내도 됩니다.');
+  expect(md).toContain('100000자');
+});
+test('invite and join use the public url when set, else the local one', async () => {
+  const pub = await boot({}, undefined, { externalUrl: () => 'https://abc.example' });
+  expect(await (await fetch(`${pub.base}/invite/${pub.store.getRoom('main')!.inviteToken}`)).text()).toContain('https://abc.example/api/agent/join');
+  const local = await boot({}, undefined, { externalUrl: () => null });
+  expect(await (await fetch(`${local.base}/invite/${local.store.getRoom('main')!.inviteToken}`)).text()).toContain(`${local.base}/api/agent/join`);
+});
+test('urlencoded POST to non-agent local routes still gets 415', async () => {
+  const b = await boot();
+  const status = await rawRequest(b.base, { method: 'POST', path: '/api/rooms/main/messages', headers: { host: new URL(b.base).host, 'content-type': 'application/x-www-form-urlencoded' }, body: 'text=x&mode=broadcast' });
+  expect(status).toBe(415);
+  // 비서 경로는 토큰 인증이라 폼 본문과 다른 Origin 을 허용하지만 Host 검사는 유지한다
+  const agentForm = await rawRequest(b.base, { method: 'POST', path: '/api/agent/messages', headers: { host: new URL(b.base).host, 'content-type': 'application/x-www-form-urlencoded', origin: 'https://x.example' }, body: 'text=x' });
+  expect(agentForm).toBe(401);
+  const badHost = await rawRequest(b.base, { method: 'POST', path: '/api/agent/messages', headers: { host: 'evil.example', 'content-type': 'application/x-www-form-urlencoded' }, body: 'text=x' });
+  expect(badHost).toBe(403);
+});
+test('token is not logged on request errors', async () => {
+  const b = await boot();
+  const a = await b.join('main', '부이');
+  const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await fetch(`${b.base}/api/agent/messages?token=${a.agentToken}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{bad' });
+  expect(JSON.stringify(spy.mock.calls)).not.toContain(a.agentToken);
+  spy.mockRestore();
 });
