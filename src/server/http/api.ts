@@ -8,6 +8,7 @@ import { RunBusyError, type RunManager } from '../orchestrator/runManager.js';
 import { DelegationUnavailableError, startRoomRun } from '../orchestrator/startRun.js';
 import { ROOM_TEMPLATES, createRoomFromTemplate, type RoomTemplateId } from '../rooms.js';
 import type { Participant, ProviderId, Room } from '../types.js';
+import { AutoReplyScheduler } from '../orchestrator/autoReply.js';
 import { MAX_TEXT, registerExternal } from './external.js';
 import { HttpError, MESSAGE_BODY_LIMIT, Router, type Req } from './router.js';
 import { serveStatic } from './static.js';
@@ -15,7 +16,7 @@ import { serveStatic } from './static.js';
 const ROOM_NAME_MAX = 40;
 const INSTRUCTIONS_MAX = 4000;
 
-export type AppDeps = { store: Store; hub: EventHub; runs: RunManager; adapters: Adapters; publicDir: string | null; baseUrl: () => string; externalUrl: () => string | null };
+export type AppDeps = { store: Store; hub: EventHub; runs: RunManager; adapters: Adapters; publicDir: string | null; baseUrl: () => string; externalUrl: () => string | null; onAgentMessage?: (roomId: string) => void };
 
 /**
  * 다른 웹사이트가 이 로컬 서버를 조작하지 못하게 막는다.
@@ -53,6 +54,7 @@ const publicRoom = ({ inviteToken: _token, ...room }: Room) => room;
 export function createApp(deps: AppDeps): http.RequestListener {
   const { store, hub, runs, adapters } = deps;
   const router = new Router();
+  const autoReply = new AutoReplyScheduler({ store, hub, adapters, runs });
   const publicParticipant = (p: Participant) => ({ ...p, available: p.kind !== 'model' || Boolean(p.provider && adapters[p.provider]) });
   const roomFrom = (req: Req): Room => {
     const room = store.getRoom(req.params.roomId);
@@ -250,6 +252,7 @@ export function createApp(deps: AppDeps): http.RequestListener {
   router.on('GET', '/api/health', () => ({ app: 'seenit' }));
 
   // 같은 컴퓨터의 비서·curl 시험용 (요청 수 제한 없음)
-  registerExternal(router, { store, hub, publicUrl: deps.externalUrl, localUrl: deps.baseUrl });
+  const onAgentMessage = deps.onAgentMessage ?? ((roomId: string) => autoReply.onAgentMessage(roomId));
+  registerExternal(router, { store, hub, publicUrl: deps.externalUrl, localUrl: deps.baseUrl, onAgentMessage });
   return router.listener(serveStatic(deps.publicDir), localOnlyGuard(deps.baseUrl));
 }

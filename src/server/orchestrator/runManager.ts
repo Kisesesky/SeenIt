@@ -16,6 +16,7 @@ type Active = { run: Run; controller: AbortController; work: Map<string, WorkEnt
 export class RunManager {
   private active = new Map<string, Active>(); // roomId → 실행
   private finished = new Map<string, Promise<void>>(); // runId → 완료 (wait 용)
+  private idleWaiters = new Map<string, Array<() => void>>(); // roomId → 한가해지면 부를 함수
 
   constructor(private store: Store, private hub: EventHub) {}
 
@@ -52,12 +53,27 @@ export class RunManager {
         this.active.delete(roomId);
         this.hub.publish(roomId, { type: 'run.updated', run: this.store.getRun(run.id)! });
         publishRoomActivity(this.store, this.hub, roomId);
+        this.flushIdle(roomId);
       }
     })();
     this.active.set(roomId, { run, controller, work, done });
     this.finished.set(run.id, done);
     void done.then(() => this.finished.delete(run.id)); // 끝난 실행은 지운다 (기다리는 쪽이 없어도 쌓이지 않게)
     return run;
+  }
+
+  /** 그 방 실행이 끝나면 한 번 호출한다. 이미 한가하면 다음 틱에 호출한다. */
+  onIdle(roomId: string, fn: () => void): void {
+    if (!this.active.has(roomId)) { setTimeout(fn, 0); return; }
+    this.idleWaiters.set(roomId, [...(this.idleWaiters.get(roomId) ?? []), fn]);
+  }
+
+  private flushIdle(roomId: string): void {
+    const fns = this.idleWaiters.get(roomId) ?? [];
+    this.idleWaiters.delete(roomId);
+    for (const fn of fns) {
+      try { fn(); } catch (err) { console.error(`대기 작업 오류: ${(err as Error).message}`); }
+    }
   }
 
   cancel(runId: string): boolean {
