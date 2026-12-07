@@ -1,4 +1,4 @@
-import { test, expect, afterEach } from 'vitest';
+import { test, expect, afterEach, vi } from 'vitest';
 import { spawn as realSpawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -197,6 +197,21 @@ test('startApp: the public server listens on 127.0.0.1 only', async () => {
     if (other) await expect(fetch(`http://${other.address}:${app.publicPort}/api/health`, { signal: AbortSignal.timeout(1000) })).rejects.toThrow();
   } finally {
     await app.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('startApp without a log option prints to console.log', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seenit-app-'));
+  const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    const app = await startApp({ baseDir: dataDir, dataDir, keys: {}, port: 0 }, { port: 0, cloudflaredPath: () => null });
+    try {
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('SeenIt이 열렸습니다'));
+      expect((await fetch(`${app.localUrl}/api/health`)).status).toBe(200);
+    } finally { await app.stop(); }
+  } finally {
+    spy.mockRestore();
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

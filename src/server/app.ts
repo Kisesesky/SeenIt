@@ -30,7 +30,7 @@ const closeServer = (server: http.Server) => new Promise<void>((resolve) => {
 
 /** 서버 두 개(로컬·외부 전용)와 터널을 켠다. 돌려준 stop() 이 전부 정리한다. */
 export async function startApp(config: AppConfig, opts: StartOptions = {}): Promise<RunningApp> {
-  const log = opts.log ?? ((line: string) => log(line));
+  const log = opts.log ?? ((line: string) => console.log(line));
   const { findFreePort, isSea, writeInstanceLock, removeInstanceLock } = await import('./config.js');
   const { openStore } = await import('./db.js');
   const { EventHub, GLOBAL } = await import('./events.js');
