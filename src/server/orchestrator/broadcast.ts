@@ -79,7 +79,8 @@ export async function runBroadcast(deps: OrchestratorDeps, ctx: RunContext, room
   const history = deps.store.listMessages(roomId, { limit: HISTORY_WINDOW });
   const names = participantNames(deps.store, roomId);
   const roster = deps.store.listParticipants(roomId);
+  const instructions = deps.store.getRoom(roomId)?.instructions ?? '';
   await Promise.allSettled(
-    staff.map((p) => streamInto(deps, ctx, p, { system: staffSystemPrompt(p, roster), turns: buildRoomTurns(history, p.id, names) })),
+    staff.map((p) => streamInto(deps, ctx, p, { system: staffSystemPrompt(p, roster, instructions), turns: buildRoomTurns(history, p.id, names) })),
   );
 }

@@ -71,7 +71,8 @@ export async function runDelegate(deps: OrchestratorDeps, ctx: RunContext, roomI
   const history = store.listMessages(roomId, { limit: HISTORY_WINDOW });
   const userIds = new Set(roster.filter((p) => p.kind === 'user').map((p) => p.id));
   const request = [...history].reverse().find((m) => m.kind === 'chat' && userIds.has(m.authorId))?.text ?? '';
-  const system = staffSystemPrompt(lead, roster);
+  const instructions = store.getRoom(roomId)?.instructions ?? '';
+  const system = staffSystemPrompt(lead, roster, instructions);
   const baseTurns = buildRoomTurns(history, lead.id, names);
   const leadAdapter = adapters[lead.provider!]!;
 
@@ -110,7 +111,7 @@ export async function runDelegate(deps: OrchestratorDeps, ctx: RunContext, roomI
     assignments.map(async (a) => {
       const who = byId.get(a.participantId)!;
       const result = await streamInto(deps, ctx, who, {
-        system: staffSystemPrompt(who, roster),
+        system: staffSystemPrompt(who, roster, instructions),
         turns: [{ role: 'user', content: `원래 요청:\n${request}\n\n당신이 맡은 일:\n${a.task}` }],
       });
       return { who, task: a.task, result };
