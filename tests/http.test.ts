@@ -5,6 +5,7 @@ import { openStore } from '../src/server/db.js';
 import { EventHub } from '../src/server/events.js';
 import { RunManager } from '../src/server/orchestrator/runManager.js';
 import { createApp } from '../src/server/http/api.js';
+import { fakeTunnel } from './helpers/fakeTunnel.js';
 import { FakeAdapter, type Script } from './helpers/fakeAdapter.js';
 
 const KEY = 'sk-very-secret-key-123';
@@ -17,7 +18,7 @@ async function boot(scripts: Record<string, Script | Script[]> = {}, adaptersOve
   const fake = new FakeAdapter(scripts);
   const adapters = (adaptersOverride ?? { anthropic: fake, openai: fake }) as any;
   let base = '';
-  const server = http.createServer(createApp({ store, hub, runs, adapters, publicDir: null, baseUrl: () => base, externalUrl: opts.externalUrl ?? (() => base) }));
+  const server = http.createServer(createApp({ store, hub, runs, adapters, publicDir: null, baseUrl: () => base, tunnel: fakeTunnel(opts.externalUrl ?? (() => base)) }));
   servers.push(server);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

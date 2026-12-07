@@ -32,4 +32,4 @@ export type WorkState = 'waiting' | 'working' | 'done' | 'failed' | 'cancelled';
 export type Room = { id: string; name: string; instructions: string; autoReply: boolean; lastMode: RunMode; inviteToken: string; createdAt: number; sortOrder: number };
 
 /** 외부 주소(터널) 상태 — 연결 방식은 터널 모듈이 정한다 */
-export type TunnelStatus = { state: 'off' | 'starting' | 'on' | 'error'; url: string | null; error?: string };
+export type TunnelStatus = { state: 'off' | 'starting' | 'on' | 'error'; url: string | null; error: string | null; needsInstall: boolean };

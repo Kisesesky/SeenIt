@@ -12,11 +12,12 @@ import { AutoReplyScheduler } from '../orchestrator/autoReply.js';
 import { MAX_TEXT, registerExternal } from './external.js';
 import { HttpError, MESSAGE_BODY_LIMIT, Router, type Req } from './router.js';
 import { serveStatic } from './static.js';
+import type { TunnelControl } from '../tunnel/tunnel.js';
 
 const ROOM_NAME_MAX = 40;
 const INSTRUCTIONS_MAX = 4000;
 
-export type AppDeps = { store: Store; hub: EventHub; runs: RunManager; adapters: Adapters; publicDir: string | null; baseUrl: () => string; externalUrl: () => string | null; onAgentMessage?: (roomId: string) => void };
+export type AppDeps = { store: Store; hub: EventHub; runs: RunManager; adapters: Adapters; publicDir: string | null; baseUrl: () => string; tunnel: TunnelControl; onAgentMessage?: (roomId: string) => void };
 
 /**
  * 다른 웹사이트가 이 로컬 서버를 조작하지 못하게 막는다.
@@ -52,7 +53,8 @@ const isTemplate = (v: unknown): v is RoomTemplateId => typeof v === 'string' &&
 const publicRoom = ({ inviteToken: _token, ...room }: Room) => room;
 
 export function createApp(deps: AppDeps): http.RequestListener {
-  const { store, hub, runs, adapters } = deps;
+  const { store, hub, runs, adapters, tunnel } = deps;
+  const externalUrl = () => tunnel.status().url;
   const router = new Router();
   const autoReply = new AutoReplyScheduler({ store, hub, adapters, runs });
   const publicParticipant = (p: Participant) => ({ ...p, available: p.kind !== 'model' || Boolean(p.provider && adapters[p.provider]) });
@@ -66,7 +68,7 @@ export function createApp(deps: AppDeps): http.RequestListener {
     return d.ok ? { ok: true } : { ok: false, reason: d.reason };
   };
   const inviteUrlOf = (token: string) => {
-    const external = deps.externalUrl();
+    const external = externalUrl();
     return external ? `${external}/invite/${token}` : null;
   };
   const mustGet = (roomId: string, id: string) => {
@@ -149,7 +151,7 @@ export function createApp(deps: AppDeps): http.RequestListener {
       activeRun: store.getActiveRun(room.id),
       workStates: runs.workStates(room.id),
       inviteUrl: inviteUrlOf(room.inviteToken),
-      externalUrl: deps.externalUrl(),
+      externalUrl: externalUrl(),
       delegation: delegation(room.id),
     };
   });
@@ -249,10 +251,30 @@ export function createApp(deps: AppDeps): http.RequestListener {
     hub.publish(room.id, { type: 'participants.updated' });
   });
 
+  router.on('GET', '/api/tunnel', () => tunnel.status());
+
+  router.on('POST', '/api/tunnel/start', async (req) => {
+    const body = await req.body();
+    let status;
+    try {
+      status = await tunnel.start({ install: body?.install === true });
+    } catch (err) {
+      throw new HttpError(500, (err as Error).message);
+    }
+    if (status.state === 'on') store.setSetting('tunnel.enabled', '1');
+    return status;
+  });
+
+  router.on('POST', '/api/tunnel/stop', () => {
+    tunnel.stop();
+    store.setSetting('tunnel.enabled', '0');
+    return tunnel.status();
+  });
+
   router.on('GET', '/api/health', () => ({ app: 'seenit' }));
 
   // 같은 컴퓨터의 비서·curl 시험용 (요청 수 제한 없음)
   const onAgentMessage = deps.onAgentMessage ?? ((roomId: string) => autoReply.onAgentMessage(roomId));
-  registerExternal(router, { store, hub, publicUrl: deps.externalUrl, localUrl: deps.baseUrl, onAgentMessage });
+  registerExternal(router, { store, hub, publicUrl: externalUrl, localUrl: deps.baseUrl, onAgentMessage });
   return router.listener(serveStatic(deps.publicDir), localOnlyGuard(deps.baseUrl));
 }

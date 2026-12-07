@@ -1,3 +1,4 @@
+import { fakeTunnel } from './helpers/fakeTunnel.js';
 import { test, expect, beforeAll, afterAll } from 'vitest';
 import http from 'node:http';
 import path from 'node:path';
@@ -32,7 +33,7 @@ let server: http.Server; let base = ''; let browser: any; let store: ReturnType<
 beforeAll(async () => {
   store = openStore(':memory:'); store.ensureRoom('main');
   const hub = new EventHub();
-  server = http.createServer(createApp({ store, hub, runs: new RunManager(store, hub), adapters: { anthropic: adapter, openai: adapter }, publicDir: path.resolve('public'), baseUrl: () => base, externalUrl: () => base }));
+  server = http.createServer(createApp({ store, hub, runs: new RunManager(store, hub), adapters: { anthropic: adapter, openai: adapter }, publicDir: path.resolve('public'), baseUrl: () => base, tunnel: fakeTunnel(() => base) }));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   browser = await chromium.launch();
