@@ -22,6 +22,10 @@ export type AppDeps = { store: Store; hub: EventHub; runs: RunManager; adapters:
  * - Host 가 127.0.0.1:포트 / localhost:포트 가 아니면 거절 (DNS rebinding 방지)
  * - 상태를 바꾸는 요청은 JSON 만 받고 (사전 확인 없는 교차 사이트 요청 차단), 다른 Origin 이면 거절
  */
+function pathOf(url: string | undefined): string {
+  try { return new URL(url ?? '/', 'http://localhost').pathname; } catch { return ''; }
+}
+
 export function localOnlyGuard(baseUrl: () => string) {
   return (raw: http.IncomingMessage): void => {
     const port = new URL(baseUrl()).port;
@@ -30,7 +34,8 @@ export function localOnlyGuard(baseUrl: () => string) {
     const method = raw.method ?? 'GET';
     if (method === 'GET' || method === 'HEAD') return;
     // 비서 경로는 쿠키 없이 토큰으로 인증하므로 교차 사이트 요청 위조 대상이 아니다 (Host 검사만 유지)
-    if ((raw.url ?? '').startsWith('/api/agent/')) return;
+    // 라우터와 같은 방식으로 경로를 정규화해서 판단한다 (/api/agent/../ 우회 방지)
+    if (pathOf(raw.url).startsWith('/api/agent/')) return;
     const origin = raw.headers.origin;
     if (origin && !allowedHosts.has(origin.replace(/^https?:\/\//, '').toLowerCase())) throw new HttpError(403, '허용되지 않은 출처입니다');
     const type = String(raw.headers['content-type'] ?? '');

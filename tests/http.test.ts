@@ -377,6 +377,9 @@ test('urlencoded POST to non-agent local routes still gets 415', async () => {
   const status = await rawRequest(b.base, { method: 'POST', path: '/api/rooms/main/messages', headers: { host: new URL(b.base).host, 'content-type': 'application/x-www-form-urlencoded' }, body: 'text=x&mode=broadcast' });
   expect(status).toBe(415);
   // 비서 경로는 토큰 인증이라 폼 본문과 다른 Origin 을 허용하지만 Host 검사는 유지한다
+  for (const path of ['/api/agent/../rooms/main/messages', '/api/agent/%2e%2e/rooms/main/messages']) {
+    expect(await rawRequest(b.base, { method: 'POST', path, headers: { host: new URL(b.base).host, 'content-type': 'application/x-www-form-urlencoded', origin: 'https://x.example' }, body: 'text=x&mode=broadcast' })).toBe(403);
+  }
   const agentForm = await rawRequest(b.base, { method: 'POST', path: '/api/agent/messages', headers: { host: new URL(b.base).host, 'content-type': 'application/x-www-form-urlencoded', origin: 'https://x.example' }, body: 'text=x' });
   expect(agentForm).toBe(401);
   const badHost = await rawRequest(b.base, { method: 'POST', path: '/api/agent/messages', headers: { host: 'evil.example', 'content-type': 'application/x-www-form-urlencoded' }, body: 'text=x' });
@@ -386,7 +389,11 @@ test('token is not logged on request errors', async () => {
   const b = await boot();
   const a = await b.join('main', '부이');
   const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-  await fetch(`${b.base}/api/agent/messages?token=${a.agentToken}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{bad' });
+  // 저장소 오류로 500 경로(console.error)를 실제로 타게 한다
+  vi.spyOn(b.store, 'addMessage').mockImplementation(() => { throw new Error('boom'); });
+  const res = await fetch(`${b.base}/api/agent/messages?token=${a.agentToken}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"text":"x"}' });
+  expect(res.status).toBe(500);
+  expect(spy).toHaveBeenCalled();
   expect(JSON.stringify(spy.mock.calls)).not.toContain(a.agentToken);
   spy.mockRestore();
 });
